@@ -59,7 +59,9 @@ function inWindow(iso: string, w: TimeWindow): boolean {
 }
 
 export function warningsIn(data: SpotData, w: TimeWindow): Interruption[] {
-  return data.warnings.filter((x) => inWindow(x.time, w));
+  return data.warnings
+    .filter((x) => inWindow(x.time, w))
+    .sort((a, b) => (a.time < b.time ? 1 : a.time > b.time ? -1 : 0));
 }
 
 export function episodesIn(data: SpotData, w: TimeWindow): Episode[] {

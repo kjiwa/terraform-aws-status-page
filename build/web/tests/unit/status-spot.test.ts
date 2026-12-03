@@ -274,3 +274,60 @@ describe('Changes card', () => {
     expect(rows(c)).toHaveLength(Array.isArray(expected) ? expected.length : -1);
   });
 });
+
+describe('Reclaim warnings table', () => {
+  const headers = (c: Element | undefined) =>
+    [...(c?.querySelectorAll('thead th') ?? [])].map((th) => th.textContent);
+  const rows = (c: Element | undefined) =>
+    [...(c?.querySelectorAll('tbody tr') ?? [])].map((tr) =>
+      [...tr.querySelectorAll('td')].map((td) => td.textContent ?? ''),
+    );
+  const warningsDetails = (c: Element | undefined) =>
+    [...(c?.querySelectorAll('details') ?? [])].find((d) =>
+      d.querySelector('summary')?.textContent?.startsWith('Reclaim warnings'),
+    );
+
+  it('shows Warning, Pool, Outage, and paired badge on operator, and omits Pool on public', async () => {
+    const data = quietSpotPayload(true);
+    data.interruptions = [
+      {
+        time: '2026-06-15T09:26:45Z',
+        instance_id: 'i-2',
+        action: 'terminate',
+        az: 'us-west-2a',
+        type: 't3.nano',
+        launched: '2026-06-15T04:47:00Z',
+        outage_s: 120,
+        paired: true,
+      },
+      {
+        time: '2026-06-15T09:25:13Z',
+        instance_id: 'i-1',
+        action: 'terminate',
+        az: 'us-west-2d',
+        type: 't3.nano',
+        launched: '2026-06-14T00:00:00Z',
+        outage_s: null,
+        paired: true,
+      },
+    ];
+    const op = card(await mountOperator(data), 'Incidents');
+    const opDet = warningsDetails(op);
+    expect(opDet).toBeDefined();
+    expect(opDet?.hasAttribute('open')).toBe(false);
+    expect(headers(opDet)).toEqual(['Warning (UTC)', 'Pool', 'Outage']);
+    expect(rows(opDet)).toHaveLength(2);
+    expect(opDet?.querySelectorAll('.badge').length).toBeGreaterThanOrEqual(4);
+    expect(opDet?.textContent).toContain('paired');
+    expect(opDet?.textContent).toContain('2m 0s');
+    expect(opDet?.textContent).toContain('none');
+    expect(opDet?.textContent).toContain('t3.nano');
+
+    const pub = card(await mountPublic(data), 'Incidents');
+    const pubDet = warningsDetails(pub);
+    expect(pubDet).toBeDefined();
+    expect(headers(pubDet)).toEqual(['Warning (UTC)', 'Outage']);
+    expect(pubDet?.textContent).toContain('paired');
+    expect(pubDet?.textContent).not.toContain('t3.nano');
+  });
+});

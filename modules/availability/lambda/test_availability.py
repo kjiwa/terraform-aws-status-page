@@ -64,6 +64,8 @@ for _var, _val in [
     ("EPISODES_LOG_GROUP", "test-log-group"),
     ("EPISODES_LOG_STREAM", "test-log-stream"),
     ("CHANGES_LOG_STREAM", "test-changes-stream"),
+    ("SPOT_INTERRUPTIONS_LOG_GROUP", "test-spot-group"),
+    ("SPOT_WARNINGS_LOG_STREAM", "warnings"),
     ("METRIC_NAMESPACE", "test/SiteUp"),
     ("CODEDEPLOY_APP_NAME", "test-app"),
     ("CODEDEPLOY_DEPLOYMENT_GROUP", "test-group"),
@@ -710,6 +712,43 @@ class BackfillTests(unittest.TestCase):
     def test_writes_nothing_for_a_minute_that_has_a_datapoint(self):
         cloudwatch = self._run([self.MINUTE])
         cloudwatch.put_metric_data.assert_not_called()
+
+
+class InterruptionLoggingTests(unittest.TestCase):
+    def test_handle_interruption_logs_marker_to_warnings_stream(self):
+        info = {
+            "id": "i-0788a1c9b3033dfc8",
+            "type": "t3.nano",
+            "az": "us-west-2d",
+            "arch": "x86_64",
+            "launched": "2026-12-03T08:00:00Z",
+            "lifecycle": "spot",
+        }
+        logs = mock.Mock()
+        with (
+            mock.patch.object(availability, "describe_instance", return_value=info),
+            mock.patch.object(availability, "load_state", return_value={}),
+            mock.patch.object(availability, "save_state") as save_state,
+            mock.patch.object(availability, "logs", logs),
+        ):
+            availability.handle_interruption(
+                {
+                    "time": "2026-12-03T09:25:13Z",
+                    "detail": {"instance-id": "i-0788a1c9b3033dfc8"},
+                }
+            )
+        save_state.assert_called_once()
+        logs.put_log_events.assert_called_once()
+        kwargs = logs.put_log_events.call_args.kwargs
+        self.assertEqual(
+            kwargs["logGroupName"], availability.SPOT_INTERRUPTIONS_LOG_GROUP
+        )
+        self.assertEqual(kwargs["logStreamName"], availability.SPOT_WARNINGS_LOG_STREAM)
+        record = json.loads(kwargs["logEvents"][0]["message"])
+        self.assertEqual(record["id"], "i-0788a1c9b3033dfc8")
+        self.assertEqual(record["az"], "us-west-2d")
+        self.assertEqual(record["type"], "t3.nano")
+        self.assertEqual(record["time"], "2026-12-03T09:25:13Z")
 
 
 if __name__ == "__main__":
