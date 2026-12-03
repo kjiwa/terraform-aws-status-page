@@ -229,7 +229,7 @@ export interface PublicPayload {
   reliability: GETStatusDataResponse['reliability'];
   incidents: PublicIncident[] | { error: string };
   changes: PublicChange[] | { error: string };
-  interruptions: { time: string }[] | { error: string };
+  interruptions: { time: string; outage_s: number | null; paired: boolean }[] | { error: string };
   spot_enabled: boolean;
 }
 
@@ -267,7 +267,11 @@ export function publicFrom(data: GETStatusDataResponse): PublicPayload {
           .map((c) => ({ at: c.at, kind: c.kind, creator: c.creator, outcome: c.outcome }))
       : changes,
     interruptions: Array.isArray(interruptions)
-      ? interruptions.map((w) => ({ time: w.time }))
+      ? interruptions.map((w) => ({
+          time: w.time,
+          outage_s: w.outage_s,
+          paired: w.paired,
+        }))
       : interruptions,
   };
 }

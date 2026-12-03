@@ -56,6 +56,8 @@ resource "aws_lambda_function" "availability" {
       EPISODES_LOG_GROUP             = aws_cloudwatch_log_group.episodes.name
       EPISODES_LOG_STREAM            = aws_cloudwatch_log_stream.episodes.name
       CHANGES_LOG_STREAM             = aws_cloudwatch_log_stream.changes.name
+      SPOT_INTERRUPTIONS_LOG_GROUP   = aws_cloudwatch_log_group.spot_interruptions.name
+      SPOT_WARNINGS_LOG_STREAM       = aws_cloudwatch_log_stream.spot_warnings.name
       METRIC_NAMESPACE               = var.metric_namespace
       NAME_PREFIX                    = var.name_prefix
       CODEDEPLOY_APP_NAME            = local.codedeploy.app_name
@@ -210,6 +212,13 @@ data "aws_iam_policy_document" "availability" {
     effect    = "Allow"
     actions   = ["logs:PutLogEvents"]
     resources = ["${aws_cloudwatch_log_group.episodes.arn}:*"]
+  }
+
+  statement {
+    sid       = "SpotWarningsLog"
+    effect    = "Allow"
+    actions   = ["logs:PutLogEvents"]
+    resources = ["${aws_cloudwatch_log_group.spot_interruptions.arn}:*"]
   }
 
   statement {

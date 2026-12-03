@@ -22,6 +22,7 @@ import {
   SPLIT_MIN_EPISODES,
   spotData,
   summarize,
+  warningsIn,
   type PoolRow,
   type RecoverySplit,
   type SpotData,
@@ -175,6 +176,64 @@ function PoolTable({ rows }: { rows: PoolRow[] }) {
   );
 }
 
+function ReclaimWarningsTable({
+  warnings,
+  operator,
+}: {
+  warnings: Interruption[];
+  operator?: boolean;
+}) {
+  const showPool = Boolean(operator && warnings.some((w) => w.type || w.az));
+  return (
+    <details>
+      <summary>{`Reclaim warnings (${warnings.length})`}</summary>
+      <div class="table-scroll">
+        <table class="tbl dense">
+          <thead>
+            <tr>
+              <th>Warning (UTC)</th>
+              {showPool && <th>Pool</th>}
+              <th>Outage</th>
+            </tr>
+          </thead>
+          <tbody>
+            {warnings.map((w, i) => (
+              <tr key={w.instance_id ?? `${w.time}-${i}`}>
+                <td class="nowrap" title={fmtDate(w.time)}>
+                  {fmtStamp(w.time)}
+                  {w.paired && (
+                    <>
+                      {' '}
+                      <span class="badge">paired</span>
+                    </>
+                  )}
+                </td>
+                {showPool && (
+                  <td class="wrap">
+                    <div>{w.type ?? 'unknown'}</div>
+                    {w.az && <div class="sub nowrap">{w.az}</div>}
+                  </td>
+                )}
+                <td>
+                  {w.outage_s === null || w.outage_s === undefined ? (
+                    <span class="badge">none</span>
+                  ) : (
+                    <span class="badge badge-bad">{fmtDuration(w.outage_s)}</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p class="note">
+        Spot interruption warnings in the selected window; &ldquo;paired&rdquo; marks warnings
+        within 10 minutes of another.
+      </p>
+    </details>
+  );
+}
+
 function SpotSection({
   data,
   window,
@@ -185,6 +244,7 @@ function SpotSection({
   operator?: boolean;
 }) {
   const s = summarize(data, window);
+  const warnings = warningsIn(data, window);
   const outages = episodesIn(data, window).filter(isSpotEpisode);
   const { timed, split } = recoverySplit(outages);
   const items: [ComponentChildren, string, string?][] = [
@@ -202,6 +262,7 @@ function SpotSection({
       <div aria-live="polite">
         <StatRow items={items} />
       </div>
+      {warnings.length > 0 && <ReclaimWarningsTable warnings={warnings} operator={operator} />}
       {operator && split && <SplitBar split={split} />}
       {operator && !split && outages.length > 0 && (
         <SplitPending timed={timed} total={outages.length} />

@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.12.0
+
+### Added
+
+- `modules/availability`: `handle_interruption` logs each enriched Spot warning marker (`id`, `type`, `az`, `launched`, `time`) to a `warnings` stream in the Spot interruptions log group.
+- `modules/status`: `interruptions()` enriches each Spot warning with `az`, `type`, `launched`, `outage_s` (matched by `old_instance.id`), and `paired` (another warning within 600 s). The public `/public` allowlist for `interruptions` keeps `time`, `outage_s`, and `paired`.
+- Status page Spot section: adds a collapsed "Reclaim warnings" disclosure table listing Warning (UTC), Pool (operator only), Outage (`none` or formatted duration), and a `paired` badge, with a caption naming the scope.
+
+### Upgrade
+
+- No breaking changes. `modules/availability` adds `logs:PutLogEvents` on the Spot interruptions log group and creates the `warnings` log stream.
+
 ## v0.11.0
 
 ### Changed

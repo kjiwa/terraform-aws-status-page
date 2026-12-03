@@ -563,7 +563,12 @@ def collect_status(context):
         ("reliability", functools.partial(reliability, episode_log=episode_log)),
         ("incidents", functools.partial(incidents, episode_log=episode_log)),
         ("changes", functools.partial(changes, episode_log=episode_log)),
-        ("interruptions", functools.partial(interruptions, spot_log=spot_log)),
+        (
+            "interruptions",
+            functools.partial(
+                interruptions, spot_log=spot_log, episode_log=episode_log
+            ),
+        ),
         ("host_image_storage", host_image_storage),
     ]
     if CODEDEPLOY_APP_NAME:
@@ -712,8 +717,10 @@ def public_sections(episode_log, spot_log):
             ),
         ),
         "interruptions": (
-            functools.partial(interruptions, spot_log=spot_log),
-            keep_fields("time"),
+            functools.partial(
+                interruptions, spot_log=spot_log, episode_log=episode_log
+            ),
+            keep_fields("time", "outage_s", "paired"),
         ),
     }
 
@@ -1466,9 +1473,7 @@ def attach_change_downtime(recorded, now):
         series = siteup_averages(qstart, qend, period_s)
         for c, win_start, win_end in items:
             overlapping = [
-                avg
-                for ts, avg in series
-                if ts < win_end and ts + period_td > win_start
+                avg for ts, avg in series if ts < win_end and ts + period_td > win_start
             ]
             if not overlapping:
                 c["down_s"] = None
@@ -1486,22 +1491,91 @@ def is_deliberate_change(change):
     return change.get("kind") != "deploy" or is_deliberate_deploy(change)
 
 
-def interruptions(days=INCIDENTS_LOOKBACK_DAYS, now=None, spot_log=None):
+PAIR_WINDOW_S = 600
+
+
+def _try_ts(ts):
+    try:
+        dt = datetime.datetime.fromisoformat(ts)
+    except (TypeError, ValueError):
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=datetime.UTC)
+
+
+def _az_from_resources(resources):
+    for arn in resources or []:
+        parts = str(arn).split(":", 5)
+        if len(parts) >= 4 and parts[3]:
+            region_or_az = parts[3]
+            if region_or_az[-1:].isalpha() and region_or_az[-2:-1].isdigit():
+                return region_or_az
+    return None
+
+
+def interruptions(
+    days=INCIDENTS_LOOKBACK_DAYS, now=None, spot_log=None, episode_log=None
+):
     """Spot interruption warnings, newest first, from the EventBridge log."""
     now = now or datetime.datetime.now(datetime.UTC)
     spot_log = spot_log or LogRead(SPOT_INTERRUPTIONS_LOG_GROUP, now, days)
-    warnings = [
-        {
-            "time": event["time"],
-            "instance_id": event["detail"]["instance-id"],
-            "action": event["detail"].get("instance-action"),
-        }
-        for _, event in spot_log.records()
-        if event.get("time")
-        and isinstance(event.get("detail"), dict)
-        and event["detail"].get("instance-id")
-    ]
+    episode_log = episode_log or LogRead(EPISODES_LOG_GROUP, now, days)
+
+    raw_warnings = []
+    markers = {}
+    for _, event in spot_log.records():
+        if (
+            event.get("time")
+            and isinstance(event.get("detail"), dict)
+            and event["detail"].get("instance-id")
+        ):
+            raw_warnings.append(event)
+        elif event.get("id") and not isinstance(event.get("detail"), dict):
+            markers[event["id"]] = event
+
+    episodes_by_old_id = {}
+    for ep in incidents(days, now, episode_log):
+        old = ep.get("old_instance")
+        if isinstance(old, dict) and old.get("id"):
+            episodes_by_old_id[old["id"]] = (ep.get("duration_s"), old)
+
+    warnings = []
+    for event in raw_warnings:
+        iid = event["detail"]["instance-id"]
+        marker = markers.get(iid, {})
+        outage_s, old_inst = episodes_by_old_id.get(iid, (None, {}))
+        az = (
+            marker.get("az")
+            or old_inst.get("az")
+            or _az_from_resources(event.get("resources"))
+        )
+        warnings.append(
+            {
+                "time": event["time"],
+                "instance_id": iid,
+                "action": event["detail"].get("instance-action"),
+                "az": az,
+                "type": marker.get("type") or old_inst.get("type"),
+                "launched": marker.get("launched") or old_inst.get("launched"),
+                "outage_s": outage_s,
+                "paired": False,
+            }
+        )
+
     warnings.sort(key=lambda w: w["time"], reverse=True)
+    times = [_try_ts(w["time"]) for w in warnings]
+    for i, w in enumerate(warnings):
+        t = times[i]
+        if t is None:
+            continue
+        prev_t = times[i - 1] if i > 0 else None
+        next_t = times[i + 1] if i + 1 < len(warnings) else None
+        if (
+            prev_t is not None and abs((prev_t - t).total_seconds()) <= PAIR_WINDOW_S
+        ) or (
+            next_t is not None and abs((t - next_t).total_seconds()) <= PAIR_WINDOW_S
+        ):
+            w["paired"] = True
+
     return warnings
 
 

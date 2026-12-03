@@ -84,6 +84,8 @@ STATE_PARAM = os.environ["STATE_PARAM"]
 EPISODES_LOG_GROUP = os.environ["EPISODES_LOG_GROUP"]
 EPISODES_LOG_STREAM = os.environ["EPISODES_LOG_STREAM"]
 CHANGES_LOG_STREAM = os.environ["CHANGES_LOG_STREAM"]
+SPOT_INTERRUPTIONS_LOG_GROUP = os.environ["SPOT_INTERRUPTIONS_LOG_GROUP"]
+SPOT_WARNINGS_LOG_STREAM = os.environ["SPOT_WARNINGS_LOG_STREAM"]
 METRIC_NAMESPACE = os.environ["METRIC_NAMESPACE"]
 NAME_PREFIX = os.environ["NAME_PREFIX"]
 CODEDEPLOY_APP_NAME = os.environ["CODEDEPLOY_APP_NAME"]
@@ -298,6 +300,20 @@ def handle_interruption(event):
     }
     state["interruptions"] = {**kept, instance_id: marker}
     save_state(state)
+    tolerant(
+        "log_spot_warning",
+        lambda: logs.put_log_events(
+            logGroupName=SPOT_INTERRUPTIONS_LOG_GROUP,
+            logStreamName=SPOT_WARNINGS_LOG_STREAM,
+            logEvents=[
+                {
+                    "timestamp": int(parse_ts(event["time"]).timestamp() * 1000),
+                    "message": json.dumps(marker),
+                }
+            ],
+        ),
+        None,
+    )
     print(json.dumps({"interruption": marker}))
 
 

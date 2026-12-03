@@ -3317,237 +3317,472 @@
     {
       "time": "2026-06-13T21:34:00Z",
       "instance_id": "i-000000000000000000",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-06-12T12:00:00Z",
       "instance_id": "i-000000000000000001",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-06-11T04:46:00Z",
       "instance_id": "i-000000000000000002",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-06-09T07:12:00Z",
       "instance_id": "i-000000000000000003",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-06-09T00:00:00Z",
       "instance_id": "i-000000000000000004",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-06-06T09:34:00Z",
       "instance_id": "i-000000000000000005",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-06-03T16:46:00Z",
       "instance_id": "i-000000000000000006",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-06-02T02:24:00Z",
       "instance_id": "i-000000000000000007",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-05-30T07:10:00Z",
       "instance_id": "i-000000000000000008",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-05-29T12:00:00Z",
       "instance_id": "i-000000000000000009",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-05-26T14:24:00Z",
       "instance_id": "i-000000000000000010",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-05-26T13:12:00Z",
       "instance_id": "i-000000000000000011",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-05-23T23:58:00Z",
       "instance_id": "i-000000000000000012",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-05-22T09:36:00Z",
       "instance_id": "i-000000000000000013",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-05-19T11:58:00Z",
       "instance_id": "i-000000000000000014",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-05-17T12:00:00Z",
       "instance_id": "i-000000000000000015",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-05-13T02:22:00Z",
       "instance_id": "i-000000000000000016",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-05-10T21:36:00Z",
       "instance_id": "i-000000000000000017",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-05-10T07:12:00Z",
       "instance_id": "i-000000000000000018",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-05-10T02:24:00Z",
       "instance_id": "i-000000000000000019",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-05-06T09:34:00Z",
       "instance_id": "i-000000000000000020",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-05-05T11:58:00Z",
       "instance_id": "i-000000000000000021",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-04-29T04:48:00Z",
       "instance_id": "i-000000000000000022",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-04-21T07:10:00Z",
       "instance_id": "i-000000000000000023",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-04-17T16:48:00Z",
       "instance_id": "i-000000000000000024",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-04-14T19:10:00Z",
       "instance_id": "i-000000000000000025",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-04-07T14:22:00Z",
       "instance_id": "i-000000000000000026",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-04-06T07:12:00Z",
       "instance_id": "i-000000000000000027",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-04-06T02:24:00Z",
       "instance_id": "i-000000000000000028",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-03-31T04:46:00Z",
       "instance_id": "i-000000000000000029",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-03-23T23:58:00Z",
       "instance_id": "i-000000000000000030",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-03-19T09:36:00Z",
       "instance_id": "i-000000000000000031",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-03-10T11:58:00Z",
       "instance_id": "i-000000000000000032",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-03-04T19:12:00Z",
       "instance_id": "i-000000000000000033",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-02-17T07:10:00Z",
       "instance_id": "i-000000000000000034",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-02-04T12:00:00Z",
       "instance_id": "i-000000000000000035",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-02-04T07:12:00Z",
       "instance_id": "i-000000000000000036",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-02-03T21:36:00Z",
       "instance_id": "i-000000000000000037",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-01-25T23:58:00Z",
       "instance_id": "i-000000000000000038",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2026-01-02T14:22:00Z",
       "instance_id": "i-000000000000000039",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2025-12-22T00:00:00Z",
       "instance_id": "i-000000000000000040",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2025-11-21T21:34:00Z",
       "instance_id": "i-000000000000000041",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2025-11-04T16:48:00Z",
       "instance_id": "i-000000000000000042",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2025-10-07T04:46:00Z",
       "instance_id": "i-000000000000000043",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2025-09-20T12:00:00Z",
       "instance_id": "i-000000000000000044",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2025-08-18T16:46:00Z",
       "instance_id": "i-000000000000000045",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     },
     {
       "time": "2025-07-20T02:22:00Z",
       "instance_id": "i-000000000000000046",
-      "action": "terminate"
+      "action": "terminate",
+      "az": "us-west-2a",
+      "type": "t3.nano",
+      "launched": "2026-04-01T00:00:00Z",
+      "outage_s": null,
+      "paired": false
     }
   ],
   "host": {

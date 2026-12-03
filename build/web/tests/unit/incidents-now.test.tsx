@@ -12,7 +12,15 @@ describe('Incidents card clock', () => {
     const episodes: Episode[] = [
       { started: '2026-06-01T00:00:00Z', duration_s: 60, cause: 'deploy', planned: true },
     ];
-    const warnings = [{ time: '2026-06-15T12:30:00Z', instance_id: 'i-1', action: 'terminate' }];
+    const warnings = [
+      {
+        time: '2026-06-15T12:30:00Z',
+        instance_id: 'i-1',
+        action: 'terminate',
+        outage_s: null,
+        paired: false,
+      },
+    ];
     render(<Incidents d={episodes} interruptions={warnings} spotEnabled />);
     const reclaims = () => screen.getByText('Reclaim warnings').previousElementSibling?.textContent;
     expect(reclaims()).toBe('0');

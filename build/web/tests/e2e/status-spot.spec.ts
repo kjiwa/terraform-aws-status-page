@@ -41,6 +41,7 @@ test('shows tiles, the cause-stacked chart, and the operator views with data', a
     /Spot reclaim \d+, Planned \d+, Unplanned \d+, total \d+/,
   );
   await expect(spotHeading(page)).toBeVisible();
+  await expect(card.locator('summary', { hasText: /^Reclaim warnings/ })).toBeVisible();
   await expect(card.getByRole('heading', { name: 'Recovery split' })).toBeVisible();
   await expect(card.locator('summary', { hasText: 'Pools' })).toBeVisible();
 });
@@ -108,6 +109,7 @@ test('the public view shows tiles and the chart, not the pool table or the recov
   const card = incidentsCard(page);
   await expect(card.locator('.bar-chart svg')).toHaveCount(1);
   await expect(spotHeading(page)).toBeVisible();
+  await expect(card.locator('summary', { hasText: /^Reclaim warnings/ })).toBeVisible();
   await expect(card.locator('summary', { hasText: 'Pools' })).toHaveCount(0);
   await expect(card.getByRole('heading', { name: 'Recovery split' })).toHaveCount(0);
 });

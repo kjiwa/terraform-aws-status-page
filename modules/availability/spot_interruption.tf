@@ -50,6 +50,11 @@ resource "aws_cloudwatch_log_group" "spot_interruptions" {
   }
 }
 
+resource "aws_cloudwatch_log_stream" "spot_warnings" {
+  name           = "warnings"
+  log_group_name = aws_cloudwatch_log_group.spot_interruptions.name
+}
+
 data "aws_iam_policy_document" "spot_log_delivery" {
   statement {
     sid    = "AllowEventBridgeToLog"

@@ -2664,7 +2664,21 @@ class InterruptionsTests(unittest.TestCase):
         rows = [(n, "s", m) for n, m in enumerate(messages)]
         with FakeLogs({SPOT: rows}).patch():
             got = status.interruptions(365, NOW)
-        self.assertEqual(got, [{"time": "t", "instance_id": "i-1", "action": None}])
+        self.assertEqual(
+            got,
+            [
+                {
+                    "time": "t",
+                    "instance_id": "i-1",
+                    "action": None,
+                    "az": None,
+                    "type": None,
+                    "launched": None,
+                    "outage_s": None,
+                    "paired": False,
+                }
+            ],
+        )
 
     def test_reads_warnings_from_the_event_log(self):
         warning = {
@@ -2682,9 +2696,143 @@ class InterruptionsTests(unittest.TestCase):
                     "time": "2026-09-01T10:00:00Z",
                     "instance_id": "i-1",
                     "action": "terminate",
+                    "az": None,
+                    "type": None,
+                    "launched": None,
+                    "outage_s": None,
+                    "paired": False,
                 }
             ],
         )
+
+    def test_enriches_warnings_with_pool_outage_and_pairing(self):
+        spot_rows = [
+            (
+                1,
+                "s1",
+                {
+                    "time": "2026-11-16T18:19:59Z",
+                    "detail": {
+                        "instance-id": "i-0b606ce58d3e6e2fb",
+                        "instance-action": "terminate",
+                    },
+                },
+            ),
+            (
+                2,
+                "s2",
+                {
+                    "time": "2026-11-19T00:18:59Z",
+                    "detail": {
+                        "instance-id": "i-0f75796e0402e59b4",
+                        "instance-action": "terminate",
+                    },
+                },
+            ),
+            (
+                3,
+                "s3",
+                {
+                    "time": "2026-12-03T09:25:13Z",
+                    "detail": {
+                        "instance-id": "i-0788a1c9b3033dfc8",
+                        "instance-action": "terminate",
+                    },
+                },
+            ),
+            (
+                4,
+                "s4",
+                {
+                    "time": "2026-12-03T09:26:45Z",
+                    "detail": {
+                        "instance-id": "i-078e8ce7383a9bb98",
+                        "instance-action": "terminate",
+                    },
+                },
+            ),
+            (
+                1,
+                "warnings",
+                {
+                    "id": "i-0b606ce58d3e6e2fb",
+                    "type": "t3.nano",
+                    "az": "us-west-2c",
+                    "launched": "2026-11-15T00:00:00Z",
+                    "time": "2026-11-16T18:19:59Z",
+                },
+            ),
+            (
+                2,
+                "warnings",
+                {
+                    "id": "i-0f75796e0402e59b4",
+                    "type": "t3.nano",
+                    "az": "us-west-2c",
+                    "launched": "2026-11-18T00:00:00Z",
+                    "time": "2026-11-19T00:18:59Z",
+                },
+            ),
+            (
+                3,
+                "warnings",
+                {
+                    "id": "i-0788a1c9b3033dfc8",
+                    "type": "t3.nano",
+                    "az": "us-west-2d",
+                    "launched": "2026-12-02T00:00:00Z",
+                    "time": "2026-12-03T09:25:13Z",
+                },
+            ),
+            (
+                4,
+                "warnings",
+                {
+                    "id": "i-078e8ce7383a9bb98",
+                    "type": "t3.nano",
+                    "az": "us-west-2a",
+                    "launched": "2026-12-03T04:47:00Z",
+                    "time": "2026-12-03T09:26:45Z",
+                },
+            ),
+        ]
+        episode_rows = [
+            (
+                5,
+                status.EPISODES_LOG_STREAM,
+                {
+                    "started": "2026-12-03T09:27:00Z",
+                    "ended": "2026-12-03T09:29:00Z",
+                    "duration_s": 120,
+                    "cause": "spot-reclaim",
+                    "planned": False,
+                    "old_instance": {
+                        "id": "i-078e8ce7383a9bb98",
+                        "type": "t3.nano",
+                        "az": "us-west-2a",
+                        "launched": "2026-12-03T04:47:00Z",
+                    },
+                },
+            )
+        ]
+        fake = FakeLogs({SPOT: spot_rows, EPISODES: episode_rows})
+        with fake.patch():
+            got = status.interruptions(365, dt(2026, 12, 3, 10, 0, 0))
+        self.assertEqual(
+            [w["instance_id"] for w in got],
+            [
+                "i-078e8ce7383a9bb98",
+                "i-0788a1c9b3033dfc8",
+                "i-0f75796e0402e59b4",
+                "i-0b606ce58d3e6e2fb",
+            ],
+        )
+        self.assertEqual([w["paired"] for w in got], [True, True, False, False])
+        self.assertEqual([w["outage_s"] for w in got], [120, None, None, None])
+        self.assertEqual(got[0]["az"], "us-west-2a")
+        self.assertEqual(got[1]["az"], "us-west-2d")
+        self.assertEqual(got[0]["type"], "t3.nano")
+        self.assertEqual(got[0]["launched"], "2026-12-03T04:47:00Z")
 
 
 class LogReadTests(unittest.TestCase):
@@ -2840,7 +2988,16 @@ class PublicResponseTests(unittest.TestCase):
                 status,
                 "interruptions",
                 return_value=[
-                    {"time": "t", "instance_id": "i-1", "action": "terminate"}
+                    {
+                        "time": "t",
+                        "instance_id": "i-1",
+                        "action": "terminate",
+                        "az": "us-west-2a",
+                        "type": "t3.nano",
+                        "launched": "2026-09-01T00:00:00Z",
+                        "outage_s": 120,
+                        "paired": True,
+                    }
                 ],
             ),
         ]
@@ -2865,7 +3022,10 @@ class PublicResponseTests(unittest.TestCase):
                 }
             ],
         )
-        self.assertEqual(body["interruptions"], [{"time": "t"}])
+        self.assertEqual(
+            body["interruptions"],
+            [{"time": "t", "outage_s": 120, "paired": True}],
+        )
         self.assertNotIn("old_instance", body["incidents"][0])
 
     def test_spot_enabled_flag_follows_the_env_var(self):
@@ -2903,7 +3063,10 @@ class PublicResponseTests(unittest.TestCase):
         with mock.patch.object(status, "changes", side_effect=Exception("denied")):
             response, body = self.get()
         self.assertEqual(body["changes"], {"error": "unavailable"})
-        self.assertEqual(body["interruptions"], [{"time": "t"}])
+        self.assertEqual(
+            body["interruptions"],
+            [{"time": "t", "outage_s": 120, "paired": True}],
+        )
         self.assertEqual(
             response["headers"]["Cache-Control"], status.PUBLIC_CACHE_CONTROL_DEGRADED
         )

@@ -240,8 +240,9 @@ class World:
     def _publish(self, TopicArn, Subject, Message):
         self.emails.append((Subject, Message))
 
-    def _put_log_events(self, logEvents, **_):
-        self.episodes.extend(json.loads(e["message"]) for e in logEvents)
+    def _put_log_events(self, logStreamName, logEvents, **_):
+        if logStreamName == availability.EPISODES_LOG_STREAM:
+            self.episodes.extend(json.loads(e["message"]) for e in logEvents)
 
     def patches(self):
         return [

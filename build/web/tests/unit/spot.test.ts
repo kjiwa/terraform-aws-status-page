@@ -51,7 +51,13 @@ function reclaim(startedMs: number, extra: Partial<Episode> = {}): Episode {
 }
 
 function warning(timeMs: number): Interruption {
-  return { time: iso(timeMs), instance_id: 'i-1', action: 'terminate' };
+  return {
+    time: iso(timeMs),
+    instance_id: 'i-1',
+    action: 'terminate',
+    outage_s: null,
+    paired: false,
+  };
 }
 
 function data(episodes: Episode[] = [], warnings: Interruption[] = []): SpotData {
