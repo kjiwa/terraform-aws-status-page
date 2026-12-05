@@ -118,8 +118,8 @@ function SplitBar({ split }: { split: RecoverySplit }) {
     <>
       <h4>Recovery split</h4>
       <div class="split-bar" role="img" aria-label={`${capacityText}, ${bootText}`}>
-        <div style={{ flex: capacity, background: 'var(--sp-chart-2)' }} />
-        <div style={{ flex: 1 - capacity, background: 'var(--sp-chart-2-tint)' }} />
+        <div style={{ flex: capacity }} />
+        <div style={{ flex: 1 - capacity }} />
       </div>
       <p class="note legend-groups">
         <LegendPair cls="c-chart2" label={capacityText} />

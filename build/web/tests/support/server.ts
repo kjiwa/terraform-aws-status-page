@@ -190,7 +190,13 @@ export function startStatusServer(opts: ServerOptions): Promise<RunningServer> {
       }
       resolve({
         url: `http://127.0.0.1:${addr.port}`,
-        close: () => new Promise((res, rej) => server.close((err) => (err ? rej(err) : res()))),
+        // close() alone waits out a browser's preconnected socket that never
+        // sends a request.
+        close: () =>
+          new Promise((res, rej) => {
+            server.close((err) => (err ? rej(err) : res()));
+            server.closeAllConnections();
+          }),
       });
     });
   });

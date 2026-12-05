@@ -21,9 +21,11 @@ export interface StartStatusOptions {
   localStorage?: Record<string, string>;
 }
 
+/** Starts the ephemeral server and returns its base URL; call `page.goto(\`${url}/status\`)` next. */
+export type StartStatus = (opts: StartStatusOptions) => Promise<string>;
+
 interface StatusFixtures {
-  /** Starts the ephemeral server and returns its base URL; call `page.goto(\`${url}/status\`)` next. */
-  startStatus: (opts: StartStatusOptions) => Promise<string>;
+  startStatus: StartStatus;
 }
 
 // Every test's page clock freezes here -- see tests/support/mount.ts's

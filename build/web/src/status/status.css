@@ -53,16 +53,25 @@
   --sp-text-lg: 1rem;
   --sp-text-xl: 1.25rem;
   --sp-text-2xl: 1.4rem;
-  /* Below 40rem (see dl.kv's own media query), every stacked-on-mobile
+  /* Below the width breakpoint, every stacked-on-mobile
      block (Deployment's three, Storage's Volume/Media, Backups'
      Local/Off-site, Bedrock's Model/Tokens) shares this one label
      column instead of each sizing to its own max-content, so their
      values all start at the same x-offset. Sized to the longest real
      label ("Recovery points," ~16 characters) with headroom; dt's
      overflow-wrap: anywhere means an even-longer future label just
-     wraps rather than breaking anything. Desktop (above 40rem) reverts
-     to per-instance max-content -- see that media query for why. */
+     wraps rather than breaking anything. Desktop (above the breakpoint)
+     reverts to per-instance max-content -- see that media query for why. */
   --sp-kv-label-w: 8rem;
+  --sp-radius-1: 0.3rem;
+  --sp-radius-2: 0.4rem;
+  --sp-radius-3: 0.6rem;
+  /* Shared with the skeleton blocks that stand in for them. */
+  --sp-chart-h: 8rem;
+  --sp-chart-compact-h: 5rem;
+  --sp-strip-h: 1.4rem;
+  --sp-meter-h: 0.6rem;
+  --sp-page-max: 64rem;
   /* Smallest interactive target (WCAG 2.5.5 / platform guidelines). */
   --sp-touch-min: 44px;
 }
@@ -105,7 +114,7 @@ body {
 }
 body {
   padding: var(--sp-space-4) var(--sp-space-4) var(--sp-space-7);
-  max-width: 64rem;
+  max-width: var(--sp-page-max);
   margin: 0 auto;
 }
 header {
@@ -131,8 +140,8 @@ a {
   align-items: center;
   min-height: var(--sp-touch-min);
   margin-top: var(--sp-space-4);
-  padding: 0.55rem 1.1rem;
-  border-radius: 0.4rem;
+  padding: var(--sp-space-2) var(--sp-space-4);
+  border-radius: var(--sp-radius-2);
   background: var(--sp-secondary);
   color: var(--sp-on-secondary);
   text-decoration: none;
@@ -174,7 +183,7 @@ button.btn {
 .card {
   background: var(--sp-card);
   border: 1px solid var(--sp-border);
-  border-radius: 0.6rem;
+  border-radius: var(--sp-radius-3);
   padding: var(--sp-space-4);
   min-width: 0;
 }
@@ -183,6 +192,7 @@ button.btn {
   margin-bottom: var(--sp-space-3);
 }
 .card .err {
+  overflow-wrap: anywhere;
   color: var(--sp-bad);
   font-size: var(--sp-text-md);
 }
@@ -190,7 +200,7 @@ button.btn {
   border: 1px solid var(--sp-border);
   background: var(--sp-card);
   color: var(--sp-on-surface);
-  border-radius: 0.3rem;
+  border-radius: var(--sp-radius-1);
   padding: var(--sp-space-1) var(--sp-space-3);
   min-height: var(--sp-touch-min);
   font-size: var(--sp-text-sm);
@@ -249,6 +259,7 @@ button.btn {
   font-size: var(--sp-text-xl);
   font-weight: 600;
   line-height: 1.15;
+  overflow-wrap: anywhere;
 }
 .stat .l {
   font-size: var(--sp-text-xs);
@@ -296,7 +307,7 @@ button.btn {
   border: 1px solid var(--sp-border);
   background: var(--sp-card);
   color: var(--sp-on-surface);
-  border-radius: 0.3rem;
+  border-radius: var(--sp-radius-1);
   padding: var(--sp-space-1) var(--sp-space-3);
   min-width: var(--sp-touch-min);
   min-height: var(--sp-touch-min);
@@ -339,7 +350,7 @@ a:focus-visible,
   border: 1px solid var(--sp-border);
   background: var(--sp-card);
   color: var(--sp-on-surface);
-  border-radius: 0.3rem;
+  border-radius: var(--sp-radius-1);
   padding: var(--sp-space-1) var(--sp-space-2);
   min-width: var(--sp-touch-min);
   min-height: var(--sp-touch-min);
@@ -386,7 +397,7 @@ a:focus-visible,
   display: flex;
   gap: 1px;
   margin-top: var(--sp-space-2);
-  height: 1.4rem;
+  height: var(--sp-strip-h);
   touch-action: pan-y;
   cursor: crosshair;
 }
@@ -440,21 +451,6 @@ dl.kv {
   grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
   gap: var(--sp-space-1) var(--sp-space-3);
   font-size: var(--sp-text-md);
-}
-/* The one width-based media query on the page -- everything else here is
-   content-driven (auto-fit/minmax), which is preferable and stays the
-   default. But "do this card's dl.kv columns actually stack" is a layout
-   question a content query can't answer without CSS container queries,
-   more machinery than this narrow fix warrants: below 40rem, a 2-column
-   .subgrid (~15rem per column + gap) has collapsed to one, so every dl.kv
-   on the page switches to the shared --sp-kv-label-w for cross-block
-   mobile alignment; above it, each dl.kv reverts to max-content sized to
-   its own labels, so short labels (Deployment, Host, Storage) don't
-   reserve space for Backups' much longer ones. */
-@media (max-width: 40rem) {
-  dl.kv {
-    grid-template-columns: minmax(0, var(--sp-kv-label-w)) minmax(0, 1fr);
-  }
 }
 /* overflow-wrap: anywhere on dt is a structural guard, not a fix for a
    known-long label -- every label today is a short hardcoded literal, but
@@ -657,13 +653,13 @@ details > .table-scroll {
    lineChart()'s comment for why that's what makes axes possible at all. */
 .chart {
   position: relative;
-  height: 8rem;
+  height: var(--sp-chart-h);
   margin-top: var(--sp-space-2);
 }
 /* Bedrock's tokens chart only (opts.compact on lineChart()) -- a 30-point
-   sparse sparkline doesn't need Host/Reliability's full 8rem. */
+   sparse sparkline doesn't need Host/Reliability's full height. */
 .chart-compact {
-  height: 5rem;
+  height: var(--sp-chart-compact-h);
 }
 .chart svg {
   display: block;
@@ -693,9 +689,22 @@ details > .table-scroll {
   font-size: var(--sp-text-sm);
   margin-top: var(--sp-space-2);
 }
-/* The strip readout also names the cell's incidents; two lines reserved on a
-   phone so hovering across cells never moves the card. */
+/* The one width-based media query on the page -- everything else here is
+   content-driven (auto-fit/minmax), which is preferable and stays the
+   default. But "do this card's dl.kv columns actually stack" is a layout
+   question a content query can't answer without CSS container queries,
+   more machinery than this narrow fix warrants: below this width, a 2-column
+   .subgrid (~15rem per column + gap) has collapsed to one, so every dl.kv
+   on the page switches to the shared --sp-kv-label-w for cross-block
+   mobile alignment; above it, each dl.kv reverts to max-content sized to
+   its own labels, so short labels (Deployment, Host, Storage) don't
+   reserve space for Backups' much longer ones.
+   The strip readout also names the cell's incidents; two lines are
+   reserved on a phone so hovering across cells never moves the card. */
 @media (max-width: 40rem) {
+  dl.kv {
+    grid-template-columns: minmax(0, var(--sp-kv-label-w)) minmax(0, 1fr);
+  }
   .strip-key {
     min-height: calc(2 * 1.2em);
   }
@@ -722,7 +731,7 @@ details > .table-scroll {
   max-width: 100%;
   padding: var(--sp-space-1) var(--sp-space-2);
   border: 1px solid var(--sp-border);
-  border-radius: 0.3rem;
+  border-radius: var(--sp-radius-1);
   background: var(--sp-surface);
   color: var(--sp-on-surface);
   font-size: var(--sp-text-sm);
@@ -744,14 +753,16 @@ details > .table-scroll {
 .split-bar {
   display: flex;
   gap: 2px;
-  height: 0.6rem;
+  height: var(--sp-meter-h);
   margin-top: var(--sp-space-2);
 }
 .split-bar > div:first-child {
-  border-radius: 0.3rem 0 0 0.3rem;
+  background: var(--sp-chart-2);
+  border-radius: var(--sp-radius-1) 0 0 var(--sp-radius-1);
 }
 .split-bar > div:last-child {
-  border-radius: 0 0.3rem 0.3rem 0;
+  background: var(--sp-chart-2-tint);
+  border-radius: 0 var(--sp-radius-1) var(--sp-radius-1) 0;
 }
 /* Meter: a level (budget spent, disk used), not a trend -- a filled bar
    against a lighter tint of the same hue rather than a chart (fill =
@@ -759,8 +770,8 @@ details > .table-scroll {
    the whole bar). */
 .meter {
   position: relative;
-  height: 0.6rem;
-  border-radius: 0.3rem;
+  height: var(--sp-meter-h);
+  border-radius: var(--sp-radius-1);
   background: var(--sp-chart-track);
   overflow: hidden;
   margin-top: var(--sp-space-2);
@@ -768,11 +779,10 @@ details > .table-scroll {
 .meter > .meter-fill {
   height: 100%;
   background: var(--sp-chart-1);
-  border-radius: 0.3rem;
+  border-radius: var(--sp-radius-1);
 }
-/* The projection tick (budget meter only) rides on top of the track, not
-   inside the fill bar -- overflow:hidden above clips the fill but not a
-   sibling, so the tick stays visible past the fill's own edge. */
+/* The projection tick (budget meter only) is a sibling of the fill, so it
+   shows past the fill's own edge. */
 .meter-tick {
   position: absolute;
   top: -0.15rem;
@@ -782,7 +792,7 @@ details > .table-scroll {
 }
 .bar-row {
   display: grid;
-  grid-template-columns: minmax(0, 8rem) 1fr minmax(0, 4.5rem);
+  grid-template-columns: minmax(0, 8rem) minmax(0, 1fr) minmax(0, 4.5rem);
   align-items: center;
   gap: var(--sp-space-3);
   font-size: var(--sp-text-md);
@@ -792,13 +802,14 @@ details > .table-scroll {
   overflow-wrap: anywhere;
 }
 .bar-row .bar-value {
+  overflow-wrap: anywhere;
   text-align: right;
   color: var(--sp-muted);
 }
 /* Static skeleton blocks, sized to the content each will be replaced by
    (see the markup inside #panels below) so the swap causes no reflow. */
 .sk {
-  border-radius: 0.3rem;
+  border-radius: var(--sp-radius-1);
   background: var(--sp-border);
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -826,11 +837,11 @@ details > .table-scroll {
   margin-bottom: var(--sp-space-2);
 }
 .sk-strip {
-  height: 1.4rem;
+  height: var(--sp-strip-h);
   margin-top: var(--sp-space-2);
 }
 .sk-chart {
-  height: 8rem;
+  height: var(--sp-chart-h);
   margin-top: var(--sp-space-2);
 }
 .sk-rows {

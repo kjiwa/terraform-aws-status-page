@@ -221,6 +221,22 @@ export function appSectionsPayload(): GETStatusDataResponse {
   return data;
 }
 
+/**
+ * The full payload with content no box fits: an unbroken service name, amounts
+ * past the budget, and an unbroken error message.
+ */
+export function overflowPayload(): GETStatusDataResponse {
+  const data = structuredClone(fullFixture);
+  const amount = 123456789012;
+  data.cost = {
+    month_to_date_usd: amount,
+    top_services: [{ service: 'AmazonService'.padEnd(60, 'x'), amount_usd: amount }],
+    budget_usd: amount,
+  };
+  data.app = { broken: { error: 'AccessDeniedException'.padEnd(120, 'x') } };
+  return data;
+}
+
 type PublicIncident = Pick<Episode, 'started' | 'duration_s' | 'cause' | 'planned'>;
 
 type PublicChange = Pick<Change, 'at' | 'kind' | 'creator' | 'outcome' | 'deliberate'>;

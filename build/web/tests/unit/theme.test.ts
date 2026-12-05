@@ -6,15 +6,41 @@ afterEach(() => {
   document.documentElement.removeAttribute('style');
 });
 
+/** WCAG 2 relative luminance of a six-digit hex color. */
+function luminance(hex: string): number {
+  const [r = 0, g = 0, b = 0] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrast(a: string, b: string): number {
+  const [hi = 0, lo = 0] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
 describe('onColor', () => {
-  it('picks white on dark colors and near-black on light ones', () => {
+  it('picks white on dark colors and black on light ones', () => {
     expect(onColor('#000000')).toBe('#ffffff');
-    expect(onColor('#ffffff')).toBe('rgba(0,0,0,0.87)');
+    expect(onColor('#ffffff')).toBe('#000000');
   });
 
   it('expands 3-digit hex', () => {
-    expect(onColor('#fff')).toBe('rgba(0,0,0,0.87)');
+    expect(onColor('#fff')).toBe('#000000');
     expect(onColor('#000')).toBe('#ffffff');
+  });
+
+  it('gives every 3-digit hex color at least 4.5:1', () => {
+    const low: string[] = [];
+    for (let n = 0; n < 0x1000; n++) {
+      const digits = n.toString(16).padStart(3, '0');
+      const color = '#' + [...digits].map((d) => d + d).join('');
+      const on = onColor(color);
+      const ratio = /^#[0-9a-f]{6}$/i.test(on) ? contrast(color, on) : 0;
+      if (ratio < 4.5) low.push(`${color} on ${on}`);
+    }
+    expect(low.slice(0, 5)).toEqual([]);
   });
 
   it('falls back to white for a malformed color', () => {
