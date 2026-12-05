@@ -141,6 +141,11 @@ variable "backup" {
     dest_reader_role_arn  = optional(string)
   })
   default = null
+
+  validation {
+    condition     = try(var.backup.copy_vault_arn, null) != "" && try(var.backup.dest_reader_role_arn, null) != ""
+    error_message = "backup.copy_vault_arn and backup.dest_reader_role_arn each become an IAM resource, which an empty string cannot be: omit them or pass null."
+  }
 }
 
 variable "bedrock" {

@@ -341,3 +341,28 @@ run "codedeploy_policy_grants_no_deployment_resource" {
     error_message = "CodeDeploy has no deployment resource type: the policy must name the deployment group only"
   }
 }
+
+run "markers_null_means_none" {
+  command = plan
+
+  variables {
+    markers = null
+  }
+
+  assert {
+    condition     = aws_lambda_function.availability.environment[0].variables["LAST_RIGHTSIZE_PARAM"] == ""
+    error_message = "A null markers map must behave as an empty one."
+  }
+}
+
+run "markers_reject_null_entry" {
+  command = plan
+
+  variables {
+    markers = {
+      rightsize = null
+    }
+  }
+
+  expect_failures = [var.markers]
+}

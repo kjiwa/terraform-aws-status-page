@@ -80,11 +80,17 @@ variable "markers" {
     name = string
     arn  = string
   }))
-  default = {}
+  default  = {}
+  nullable = false
 
   validation {
     condition     = alltrue([for key in keys(var.markers) : contains(["rightsize", "health_watchdog", "backup_snapshot"], key)])
     error_message = "markers may be keyed only rightsize, health_watchdog and backup_snapshot, the markers the availability function reads."
+  }
+
+  validation {
+    condition     = alltrue([for marker in values(var.markers) : marker != null])
+    error_message = "A markers entry may not be null, because its name and ARN reach the function and its policy: omit the key of a marker nothing writes."
   }
 }
 

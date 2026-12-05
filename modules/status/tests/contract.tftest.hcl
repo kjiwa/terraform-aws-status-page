@@ -442,3 +442,29 @@ run "assets_bucket_is_versioned_and_encrypted" {
     error_message = "The assets bucket must use SSE-S3."
   }
 }
+
+run "backup_rejects_empty_copy_vault_arn" {
+  command = plan
+
+  variables {
+    backup = {
+      vault_name     = "example-vault"
+      copy_vault_arn = ""
+    }
+  }
+
+  expect_failures = [var.backup]
+}
+
+run "backup_rejects_empty_reader_role_arn" {
+  command = plan
+
+  variables {
+    backup = {
+      vault_name           = "example-vault"
+      dest_reader_role_arn = ""
+    }
+  }
+
+  expect_failures = [var.backup]
+}

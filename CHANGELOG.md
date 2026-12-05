@@ -4,9 +4,9 @@
 
 ### Breaking
 
-- `modules/availability`: `last_rightsize_param`, `last_health_watchdog_param` and `last_backup_snapshot_param` are replaced by `markers`, a map keyed `rightsize`, `health_watchdog` and `backup_snapshot` of `{ name, arn }`. Callers pass each marker's parameter name and ARN under its key; omitting `markers` (default `{}`) grants no marker access.
+- `modules/availability`: `last_rightsize_param`, `last_health_watchdog_param` and `last_backup_snapshot_param` are replaced by `markers`, a map keyed `rightsize`, `health_watchdog` and `backup_snapshot` of `{ name, arn }`. Callers pass each marker's parameter name and ARN under its key; omitting `markers` (default `{}`) grants no marker access, and a `null` entry is rejected: omit the key instead.
 - `modules/status`: `source_repo`, `ebs_volume_id` and `storage_bucket_name` default to `null` instead of `""`. Callers that passed `""` to omit them pass `null` or omit them.
-- `modules/status`: the `backup` object's optional fields default to `null` instead of `""` or `0`. An omitted `retention_days`, `resource_count` or `remote_retention_days` is now reported as unknown instead of 0. A `copy_vault_arn` or `dest_reader_role_arn` passed as `""` now counts as set and reaches IAM as an empty resource; callers pass `null` or omit it.
+- `modules/status`: the `backup` object's optional fields default to `null` instead of `""` or `0`. An omitted `retention_days`, `resource_count` or `remote_retention_days` is now reported as unknown instead of 0. A `copy_vault_arn` or `dest_reader_role_arn` passed as `""` is rejected at plan; callers pass `null` or omit it.
 - `modules/status`: `path_prefix` accepts only segments of letters, digits, `.`, `_`, `~` and `-`, because the prefix is written into the CloudFront function and a path pattern. Callers with other characters in the prefix change it.
 
 ### Changed
