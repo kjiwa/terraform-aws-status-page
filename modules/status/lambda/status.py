@@ -280,12 +280,44 @@ ce = (
     else None
 )
 
+
+class TtlCache:
+    """Warm-container cache: entries are fresh while now - stored_at < ttl_s,
+    and at most max_entries are kept, evicting the least recently used. Callers
+    pass the timestamp they took before the work, so an entry ages from then.
+    """
+
+    def __init__(self, ttl_s, max_entries=1):
+        self.ttl_s = ttl_s
+        self.max_entries = max_entries
+        self._entries = collections.OrderedDict()
+
+    def get(self, key=None, now=None):
+        entry = self._entries.get(key)
+        if entry is None:
+            return None
+        value, stored_at = entry
+        if (time.time() if now is None else now) - stored_at >= self.ttl_s:
+            return None
+        self._entries.move_to_end(key)
+        return value
+
+    def put(self, value, key=None, now=None):
+        self._entries[key] = (value, time.time() if now is None else now)
+        self._entries.move_to_end(key)
+        while len(self._entries) > self.max_entries:
+            self._entries.popitem(last=False)
+
+    def clear(self):
+        self._entries.clear()
+
+
 # Module-level (outside-handler) cache for the cost panel: Cost Explorer bills
 # $0.01/request, so a warm container reuses the last result for an hour rather
 # than re-billing every page load. Cold starts pay the $0.01 again; that's the
 # tradeoff of not paying for a database this page doesn't otherwise need.
 COST_CACHE_TTL_S = 60 * 60
-_cost_cache = {"data": None, "fetched_at": 0.0}
+_cost_cache = TtlCache(COST_CACHE_TTL_S)
 
 # Public payload cache-control. The split between the two matters for the
 # kill switch: flipping status.public_reliability off invalidates nothing at
@@ -298,7 +330,7 @@ _cost_cache = {"data": None, "fetched_at": 0.0}
 PUBLIC_CACHE_CONTROL_HEALTHY = "public, s-maxage=300, max-age=60"
 PUBLIC_CACHE_CONTROL_DEGRADED = "public, max-age=10"
 
-# Module-level warm cache for the public payload, mirroring _cost_cache above.
+# Module-level warm cache for the public payload.
 # This is an abuse bound, not a cost optimization -- CloudFront already caps
 # origin fetches for this behavior at roughly one per regional edge cache per
 # s-maxage=300s window on the honest path, so this cache's job is bounding
@@ -306,22 +338,21 @@ PUBLIC_CACHE_CONTROL_DEGRADED = "public, max-age=10"
 # concurrency and to the AWS
 # APIs behind it, not saving money on an already-cheap call.
 PUBLIC_CACHE_TTL_S = 60
-_public_cache = {"data": None, "fetched_at": 0.0}
+_public_cache = TtlCache(PUBLIC_CACHE_TTL_S)
 
-# Warm cache for the panel payload collect_status() assembles, mirroring
-# _cost_cache/_public_cache above. The panels are identical for every caller
+# Warm cache for the panel payload collect_status() assembles. The panels are identical for every caller
 # (only caller_role differs, stitched on in data_response()), so a hit here
 # skips the whole fan-out. This is what makes the deadline in collect_status()
 # stop mattering in practice: most requests never reach it.
 DATA_CACHE_TTL_S = 30
-_data_cache = {"data": None, "fetched_at": 0.0}
+_data_cache = TtlCache(DATA_CACHE_TTL_S)
 
 # CloudWatch's own retention ceiling for hourly-and-coarser rollups (see the
 # module docstring) -- the hard bound on how far `end` may reach back,
 # independent of any individual range's own window_days/RANGES entry.
 SERIES_MAX_AGE_DAYS = 455
 
-# A bounded LRU, not a TTL-only cache like _data_cache/_public_cache above:
+# Bounded by eviction as well as expiry:
 # a panned window's `end` is a distinct, immutable point in the past (unlike
 # the live payload, which is always "now"), so the natural cache key is
 # unbounded and must be capped by eviction, not just expiry. 8 entries is
@@ -332,7 +363,7 @@ SERIES_MAX_AGE_DAYS = 455
 # observed happen at the period_s granularities RANGES/CHART_RANGES use.
 SERIES_CACHE_TTL_S = 600
 SERIES_CACHE_MAX_ENTRIES = 8
-_series_cache = collections.OrderedDict()
+_series_cache = TtlCache(SERIES_CACHE_TTL_S, SERIES_CACHE_MAX_ENTRIES)
 
 
 def handler(event, context):
@@ -391,8 +422,8 @@ def data_response(headers, context):
         return err
 
     now_ts = time.time()
-    cached = _data_cache["data"]
-    if cached is not None and (now_ts - _data_cache["fetched_at"]) < DATA_CACHE_TTL_S:
+    cached = _data_cache.get(now=now_ts)
+    if cached is not None:
         panels = cached
     else:
         panels = collect_status(context)
@@ -400,8 +431,7 @@ def data_response(headers, context):
         # exactly the case where the next caller should get a fresh attempt,
         # not the same failure replayed for up to DATA_CACHE_TTL_S.
         if not is_degraded(panels):
-            _data_cache["data"] = panels
-            _data_cache["fetched_at"] = now_ts
+            _data_cache.put(panels, now=now_ts)
 
     data = {
         "caller_role": role,
@@ -410,6 +440,61 @@ def data_response(headers, context):
     }
     data.update(panels)
     return respond(200, data)
+
+
+class SeriesRequestError(Exception):
+    def __init__(self, status_code, message):
+        super().__init__(message)
+        self.status_code = status_code
+        self.message = message
+
+
+def parse_series_request(query, now):
+    """Validate a series query. Returns (panel function, panel name, range key,
+    end) or raises SeriesRequestError carrying the status and message.
+    """
+    panel_name = query.get("panel")
+    # (function, "is this panel's own toggle on") -- None means always on,
+    # matching collect_status()'s unconditional branches.
+    panel_funcs = {
+        "reliability": (reliability, True),
+        "host_metrics": (host_metrics, HOST_METRICS_ENABLED == "true"),
+        "bedrock": (bedrock, BEDROCK_ENABLED == "true"),
+    }
+    if panel_name not in panel_funcs:
+        raise SeriesRequestError(400, f"panel must be one of {sorted(panel_funcs)}")
+    fn, enabled = panel_funcs[panel_name]
+    if not enabled:
+        raise SeriesRequestError(404, "not found")
+
+    # Validated against RANGES, not CHART_RANGES, even for host_metrics/
+    # bedrock -- CHART_RANGES' own docstring declares the two share the
+    # same five keys by design, so one check covers all three panels.
+    range_key = query.get("range")
+    if range_key not in RANGES:
+        raise SeriesRequestError(400, f"range must be one of {list(RANGES)}")
+
+    end_raw = query.get("end")
+    if not end_raw:
+        raise SeriesRequestError(400, "end is required")
+    try:
+        end = datetime.datetime.fromisoformat(end_raw)
+        if end.tzinfo is None:
+            end = end.replace(tzinfo=datetime.UTC)
+        else:
+            end = end.astimezone(datetime.UTC)
+    except ValueError:
+        raise SeriesRequestError(
+            400, "end must be a valid ISO 8601 timestamp"
+        ) from None
+
+    if end > now:
+        raise SeriesRequestError(400, "end may not be in the future")
+    if end < now - datetime.timedelta(days=SERIES_MAX_AGE_DAYS):
+        raise SeriesRequestError(
+            400, f"end may not be more than {SERIES_MAX_AGE_DAYS} days in the past"
+        )
+    return fn, panel_name, range_key, end
 
 
 def series_response(headers, query):
@@ -422,63 +507,20 @@ def series_response(headers, query):
     if err is not None:
         return err
 
-    panel_name = query.get("panel")
-    # (function, "is this panel's own toggle on") -- None means always on,
-    # matching collect_status()'s unconditional branches.
-    panel_funcs = {
-        "reliability": (reliability, True),
-        "host_metrics": (host_metrics, HOST_METRICS_ENABLED == "true"),
-        "bedrock": (bedrock, BEDROCK_ENABLED == "true"),
-    }
-    if panel_name not in panel_funcs:
-        return respond(400, {"error": f"panel must be one of {sorted(panel_funcs)}"})
-    fn, enabled = panel_funcs[panel_name]
-    if not enabled:
-        return respond(404, {"error": "not found"})
-
-    # Validated against RANGES, not CHART_RANGES, even for host_metrics/
-    # bedrock -- CHART_RANGES' own docstring declares the two share the
-    # same five keys by design, so one check covers all three panels.
-    range_key = query.get("range")
-    if range_key not in RANGES:
-        return respond(400, {"error": f"range must be one of {list(RANGES)}"})
-
-    end_raw = query.get("end")
-    if not end_raw:
-        return respond(400, {"error": "end is required"})
     try:
-        end = datetime.datetime.fromisoformat(end_raw)
-        if end.tzinfo is None:
-            end = end.replace(tzinfo=datetime.UTC)
-        else:
-            end = end.astimezone(datetime.UTC)
-    except ValueError:
-        return respond(400, {"error": "end must be a valid ISO 8601 timestamp"})
-
-    now = datetime.datetime.now(datetime.UTC)
-    if end > now:
-        return respond(400, {"error": "end may not be in the future"})
-    if end < now - datetime.timedelta(days=SERIES_MAX_AGE_DAYS):
-        return respond(
-            400,
-            {
-                "error": f"end may not be more than {SERIES_MAX_AGE_DAYS} days in the past"
-            },
+        fn, panel_name, range_key, end = parse_series_request(
+            query, datetime.datetime.now(datetime.UTC)
         )
+    except SeriesRequestError as e:
+        return respond(e.status_code, {"error": e.message})
 
     cache_key = (panel_name, range_key, iso(end))
-    cached = _series_cache.get(cache_key)
     now_ts = time.time()
-    if cached is not None and (now_ts - cached["fetched_at"]) < SERIES_CACHE_TTL_S:
-        _series_cache.move_to_end(cache_key)
-        panel_data = cached["data"]
-    else:
+    panel_data = _series_cache.get(cache_key, now=now_ts)
+    if panel_data is None:
         panel_data = safe_section(f"series:{panel_name}", fn, end, [range_key])
         if not is_error(panel_data):
-            _series_cache[cache_key] = {"data": panel_data, "fetched_at": now_ts}
-            _series_cache.move_to_end(cache_key)
-            while len(_series_cache) > SERIES_CACHE_MAX_ENTRIES:
-                _series_cache.popitem(last=False)
+            _series_cache.put(panel_data, cache_key, now=now_ts)
 
     return respond(
         200,
@@ -632,11 +674,8 @@ def public_response(context):
         return respond(404, {"error": "not found"})
 
     now_ts = time.time()
-    cached = _public_cache["data"]
-    if (
-        cached is not None
-        and (now_ts - _public_cache["fetched_at"]) < PUBLIC_CACHE_TTL_S
-    ):
+    cached = _public_cache.get(now=now_ts)
+    if cached is not None:
         return respond(200, cached, cache_control=PUBLIC_CACHE_CONTROL_HEALTHY)
 
     # Same deadline-bounded pattern as collect_status(), and for the same
@@ -679,8 +718,7 @@ def public_response(context):
         # how long a transient AWS throttle stays visible to the public.
         return respond(200, payload, cache_control=PUBLIC_CACHE_CONTROL_DEGRADED)
 
-    _public_cache["data"] = payload
-    _public_cache["fetched_at"] = now_ts
+    _public_cache.put(payload, now=now_ts)
     return respond(200, payload, cache_control=PUBLIC_CACHE_CONTROL_HEALTHY)
 
 
@@ -2050,9 +2088,8 @@ def s3_bucket_metrics(start, end):
 # --- backups --------------------------------------------------------------------------
 
 
-def backups():
-    now = datetime.datetime.now(datetime.UTC)
-    result = {
+def backup_settings():
+    return {
         "mode": BACKUP_MODE,
         "schedule": BACKUP_SCHEDULE,
         "retention_days": int(BACKUP_RETENTION_DAYS) if BACKUP_RETENTION_DAYS else None,
@@ -2062,126 +2099,134 @@ def backups():
         else None,
     }
 
+
+def local_vault_summary():
     try:
         vault = backup_client.describe_backup_vault(BackupVaultName=BACKUP_VAULT_NAME)
-        result["local"] = {
+    except Exception as e:
+        return {"vault_error": f"{type(e).__name__}: {e}"}
+    return {
+        "local": {
             "name": vault.get("BackupVaultName"),
             "region": backup_client.meta.region_name,
             "recovery_points": vault.get("NumberOfRecoveryPoints"),
             "locked": vault.get("Locked", False),
         }
-    except Exception as e:
-        result["vault_error"] = f"{type(e).__name__}: {e}"
+    }
 
+
+def copy_jobs_from_this_vault(**kwargs):
+    # ListCopyJobs is account-wide; keep the copies sourced from our vault.
+    return [
+        j
+        for j in backup_client.list_copy_jobs(**kwargs).get("CopyJobs", [])
+        if (j.get("SourceBackupVaultArn") or "").endswith(
+            f":backup-vault:{BACKUP_VAULT_NAME}"
+        )
+    ]
+
+
+def backup_job_tasks(now):
     week_ago = now - datetime.timedelta(days=7)
-
-    # Four job-listing calls, two of them account-wide ListCopyJobs scans (the
-    # module docstring's previous long pole) narrowed client-side to copies
-    # sourced from our vault. Run concurrently instead of serially; each keeps
-    # its own error handling below, so one failing still degrades only its own
-    # piece of the panel. describe_destination_vault (item 4) rides along as a
-    # fifth task at no extra wall time when a destination is configured.
     tasks = {
         "completed_backup": lambda: backup_client.list_backup_jobs(
             ByBackupVaultName=BACKUP_VAULT_NAME, ByState="COMPLETED"
         ).get("BackupJobs", []),
-        "completed_copy": lambda: [
-            j
-            for j in backup_client.list_copy_jobs(
-                ByState="COMPLETED", ByCreatedAfter=now - datetime.timedelta(days=35)
-            ).get("CopyJobs", [])
-            if (j.get("SourceBackupVaultArn") or "").endswith(
-                f":backup-vault:{BACKUP_VAULT_NAME}"
-            )
-        ],
+        "completed_copy": lambda: copy_jobs_from_this_vault(
+            ByState="COMPLETED", ByCreatedAfter=now - datetime.timedelta(days=35)
+        ),
         "failed_backup": lambda: backup_client.list_backup_jobs(
             ByBackupVaultName=BACKUP_VAULT_NAME,
             ByState="FAILED",
             ByCreatedAfter=week_ago,
         ).get("BackupJobs", []),
-        "failed_copy": lambda: [
-            j
-            for j in backup_client.list_copy_jobs(
-                ByState="FAILED", ByCreatedAfter=week_ago
-            ).get("CopyJobs", [])
-            if (j.get("SourceBackupVaultArn") or "").endswith(
-                f":backup-vault:{BACKUP_VAULT_NAME}"
-            )
-        ],
+        "failed_copy": lambda: copy_jobs_from_this_vault(
+            ByState="FAILED", ByCreatedAfter=week_ago
+        ),
     }
     if BACKUP_COPY_VAULT_ARN:
         tasks["destination"] = describe_destination_vault
+    return tasks
 
+
+def run_tasks(tasks):
+    """Run every task concurrently; each name maps to (value, None) or
+    (None, error string), so one failure degrades only its own piece.
+    """
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(tasks)) as pool:
         futures = {name: pool.submit(fn) for name, fn in tasks.items()}
-
-    def result_of(name):
+    outcomes = {}
+    for name, future in futures.items():
         try:
-            return futures[name].result(), None
+            outcomes[name] = (future.result(), None)
         except Exception as e:
-            return None, f"{type(e).__name__}: {e}"
+            outcomes[name] = (None, f"{type(e).__name__}: {e}")
+    return outcomes
 
-    completed_backup, err = result_of("completed_backup")
-    if err:
-        result["backup_jobs_error"] = err
-    elif completed_backup:
-        completed_backup.sort(
-            key=lambda j: (
-                j.get("CompletionDate")
-                or datetime.datetime.min.replace(tzinfo=datetime.UTC)
-            ),
-            reverse=True,
-        )
-        result["latest_backup"] = completion_summary(
-            completed_backup[0].get("CompletionDate")
-        )
 
-    completed_copy, err = result_of("completed_copy")
-    if err:
-        result["copy_jobs_error"] = err
-    elif completed_copy:
-        completed_copy.sort(
-            key=lambda j: (
-                j.get("CompletionDate")
-                or datetime.datetime.min.replace(tzinfo=datetime.UTC)
-            ),
-            reverse=True,
-        )
-        result["latest_copy"] = completion_summary(
-            completed_copy[0].get("CompletionDate")
-        )
+def latest_completion(jobs):
+    latest = max(
+        jobs,
+        key=lambda j: (
+            j.get("CompletionDate")
+            or datetime.datetime.min.replace(tzinfo=datetime.UTC)
+        ),
+    )
+    return completion_summary(latest.get("CompletionDate"))
+
+
+def destination_summary(outcome):
+    dest_vault, dest_err = outcome
+    # Name and account come from the ARN; region from BACKUP_REGION.
+    destination = {
+        "name": BACKUP_COPY_VAULT_ARN.rsplit(":", 1)[-1],
+        "region": BACKUP_REGION,
+        "account_id": BACKUP_COPY_VAULT_ARN.split(":")[4],
+    }
+    if dest_err:
+        # The panel must not assert a lock state it could not read.
+        return {"destination": destination, "destination_error": dest_err}
+    destination["locked"] = dest_vault.get("Locked", False)
+    destination["recovery_points"] = dest_vault.get("NumberOfRecoveryPoints")
+    return {"destination": destination}
+
+
+def backups():
+    now = datetime.datetime.now(datetime.UTC)
+    result = backup_settings()
+    result.update(local_vault_summary())
+
+    # Run concurrently: two of the four listings are account-wide ListCopyJobs
+    # scans. The destination read rides along when a destination is configured.
+    outcomes = run_tasks(backup_job_tasks(now))
+
+    for latest_key, task, error_key in (
+        ("latest_backup", "completed_backup", "backup_jobs_error"),
+        ("latest_copy", "completed_copy", "copy_jobs_error"),
+    ):
+        jobs, err = outcomes[task]
+        if err:
+            result[error_key] = err
+        elif jobs:
+            result[latest_key] = latest_completion(jobs)
 
     # A count, not a list: enough to flag a silently-stopped backup without
     # growing the response with job detail nobody reads from this panel.
-    failed_backup, backup_err = result_of("failed_backup")
-    failed_copy, copy_err = result_of("failed_copy")
+    failed_backup, backup_err = outcomes["failed_backup"]
+    failed_copy, copy_err = outcomes["failed_copy"]
     if backup_err or copy_err:
         result["failed_jobs_error"] = backup_err or copy_err
     else:
         result["failed_jobs_7d"] = len(failed_backup) + len(failed_copy)
 
-    if BACKUP_COPY_VAULT_ARN:
-        # Name and account come from the ARN; region from BACKUP_REGION.
-        result["destination"] = {
-            "name": BACKUP_COPY_VAULT_ARN.rsplit(":", 1)[-1],
-            "region": BACKUP_REGION,
-            "account_id": BACKUP_COPY_VAULT_ARN.split(":")[4],
-        }
-        dest_vault, dest_err = result_of("destination")
-        if dest_err:
-            # The panel must not assert a lock state it could not read.
-            result["destination_error"] = dest_err
-        else:
-            result["destination"]["locked"] = dest_vault.get("Locked", False)
-            result["destination"]["recovery_points"] = dest_vault.get(
-                "NumberOfRecoveryPoints"
-            )
+    if "destination" in outcomes:
+        result.update(destination_summary(outcomes["destination"]))
 
     return result
 
 
 def describe_destination_vault():
-    """DescribeBackupVault on the off-site destination vault (item 4).
+    """DescribeBackupVault on the off-site destination vault.
 
     Two paths, chosen by whether BACKUP_DEST_READER_ROLE_ARN is set:
     cross_region's destination is this same account in another region, read
@@ -2358,11 +2403,9 @@ def bedrock(now=None, keys=None):
 
 def cost():
     now_ts = time.time()
-    if (
-        _cost_cache["data"] is not None
-        and (now_ts - _cost_cache["fetched_at"]) < COST_CACHE_TTL_S
-    ):
-        return _cost_cache["data"]
+    cached = _cost_cache.get(now=now_ts)
+    if cached is not None:
+        return cached
 
     today = datetime.datetime.now(datetime.UTC).date()
     start = today.replace(day=1)
@@ -2392,8 +2435,7 @@ def cost():
         "top_services": breakdown[:10],
         "budget_usd": float(MONTHLY_BUDGET_USD) if MONTHLY_BUDGET_USD else None,
     }
-    _cost_cache["data"] = result
-    _cost_cache["fetched_at"] = now_ts
+    _cost_cache.put(result, now=now_ts)
     return result
 
 
