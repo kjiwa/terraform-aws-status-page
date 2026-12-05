@@ -22,7 +22,7 @@ import {
 } from '../ranges';
 import { useSeries } from '../series';
 import { Bar } from '../ui/Bar';
-import { Card, ErrNote, SeriesNotes } from '../ui/Card';
+import { Card, ErrNote, ErrNotes, SeriesNotes, type Failure } from '../ui/Card';
 import { Identifiers } from '../ui/Identifiers';
 import { Inspector } from '../ui/Inspector';
 import { Kv, type KvValue } from '../ui/Kv';
@@ -356,15 +356,13 @@ function DiskPlot({ m, chart }: { m: HostMetrics; chart: DiskChart }) {
   );
 }
 
-function DiskErrors({ m }: { m: HostMetrics }) {
-  return (
-    <>
-      {m.disk_used_bytes_data_error && <ErrNote message={m.disk_used_bytes_data_error} />}
-      {m.disk_total_bytes_data_error && <ErrNote message={m.disk_total_bytes_data_error} />}
-      {m.disk_used_bytes_root_error && <ErrNote message={m.disk_used_bytes_root_error} />}
-      {m.disk_total_bytes_root_error && <ErrNote message={m.disk_total_bytes_root_error} />}
-    </>
-  );
+function diskFailures(m: HostMetrics | null): Failure[] {
+  return [
+    ['Data disk usage', m?.disk_used_bytes_data_error],
+    ['Data disk capacity', m?.disk_total_bytes_data_error],
+    ['Root disk usage', m?.disk_used_bytes_root_error],
+    ['Root disk capacity', m?.disk_total_bytes_root_error],
+  ];
 }
 
 function DiskUsedChart({
@@ -388,19 +386,11 @@ function DiskUsedChart({
       {canPan && selected && (
         <WindowNav range={selected} end={end} echoedEnd={series.end} onChange={setEnd} />
       )}
-      <SeriesNotes
-        series={series}
-        metricErrors={[
-          series.data?.disk_used_bytes_data_error,
-          series.data?.disk_total_bytes_data_error,
-          series.data?.disk_used_bytes_root_error,
-          series.data?.disk_total_bytes_root_error,
-        ]}
-      />
+      <SeriesNotes series={series} metricErrors={diskFailures(series.data)} />
       <div class={series.loading ? 'panning' : undefined} aria-busy={series.loading || undefined}>
         <DiskPlot m={m} chart={chart} />
       </div>
-      <DiskErrors m={m} />
+      <ErrNotes failures={diskFailures(m)} />
     </div>
   );
 }
@@ -418,7 +408,7 @@ function DiskMeterBlock({ meter }: { meter: DiskMeter }) {
         fraction={meter.usedPct / 100}
         ariaLabel={`Disk used, ${meter.usedPct.toFixed(1)} percent of ${meter.sizeGb} gibibytes`}
       />
-      {meter.error && <ErrNote message={meter.error} />}
+      {meter.error && <ErrNote label="Disk usage" message={meter.error} />}
     </>
   );
 }
@@ -470,7 +460,7 @@ export function Storage({
           won't match exactly.
         </p>
       )}
-      {d.volume_error && <ErrNote message={d.volume_error} />}
+      {d.volume_error && <ErrNote label="Volumes" message={d.volume_error} />}
       {byteMetrics && chart.available.length > 0 && (
         <DiskUsedChart m={byteMetrics} chart={chart} canPan={canPan} />
       )}

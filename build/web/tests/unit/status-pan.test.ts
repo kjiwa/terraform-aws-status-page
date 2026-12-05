@@ -244,20 +244,20 @@ describe('status-pan', () => {
   }
 
   it.each([
-    ['Host', 'cpu_percent'],
-    ['Host', 'mem_used_percent'],
-    ['Storage', 'disk_used_bytes_data'],
-    ['Storage', 'disk_total_bytes_data'],
-    ['Storage', 'disk_used_bytes_root'],
-    ['Storage', 'disk_total_bytes_root'],
-  ])('%s reports a panned %s error, with the series Retry', async (title, metric) => {
+    ['Host', 'cpu_percent', 'CPU'],
+    ['Host', 'mem_used_percent', 'Memory'],
+    ['Storage', 'disk_used_bytes_data', 'Data disk usage'],
+    ['Storage', 'disk_total_bytes_data', 'Data disk capacity'],
+    ['Storage', 'disk_used_bytes_root', 'Root disk usage'],
+    ['Storage', 'disk_total_bytes_root', 'Root disk capacity'],
+  ])('%s reports a panned %s error, with the series Retry', async (title, metric, label) => {
     const { mounted, card, nav } = await panned(title, [
       { status: 200, body: seriesWithout(metric) },
       { status: 200, body: hostSeries },
     ]);
     await waitUntil(() => labelOf(nav) !== 'Live');
 
-    expect(card.querySelector('.err')?.textContent).toBe("Couldn't load. Retry");
+    expect(card.querySelector('.err')?.textContent).toBe(`${label}: Couldn't load. Retry`);
 
     buttonNamed(card.querySelector('.err'), 'Retry').click();
     await waitUntil(() => card.querySelector('.err') === null);

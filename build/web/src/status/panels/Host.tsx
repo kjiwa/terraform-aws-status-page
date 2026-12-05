@@ -16,7 +16,7 @@ import {
   type RangeKey,
 } from '../ranges';
 import { useSeries } from '../series';
-import { Card, ErrNote, SeriesNotes } from '../ui/Card';
+import { Card, ErrNote, ErrNotes, SeriesNotes, type Failure } from '../ui/Card';
 import { Identifiers } from '../ui/Identifiers';
 import { Inspector } from '../ui/Inspector';
 import { Kv, type KvValue } from '../ui/Kv';
@@ -161,6 +161,13 @@ function HostPlot({ m, chart }: { m: HostMetrics; chart: HostChart }) {
   );
 }
 
+function metricFailures(m: HostMetrics | null | undefined): Failure[] {
+  return [
+    ['CPU', m?.cpu_percent_error],
+    ['Memory', m?.mem_used_percent_error],
+  ];
+}
+
 function CpuMemory({ m, chart, canPan }: { m: HostMetrics; chart: HostChart; canPan?: boolean }) {
   const { available, selected, setSelected, end, setEnd, series } = chart;
   return (
@@ -178,10 +185,7 @@ function CpuMemory({ m, chart, canPan }: { m: HostMetrics; chart: HostChart; can
       {canPan && selected && (
         <WindowNav range={selected} end={end} echoedEnd={series.end} onChange={setEnd} />
       )}
-      <SeriesNotes
-        series={series}
-        metricErrors={[series.data?.cpu_percent_error, series.data?.mem_used_percent_error]}
-      />
+      <SeriesNotes series={series} metricErrors={metricFailures(series.data)} />
       {/* host_metrics carries no timestamps -- relative labels are
           the honest axis here, not clock times synthesized from a
           bucket count that duplicates a server-side contract. */}
@@ -227,12 +231,7 @@ function Fleet({ capacity }: { capacity: HostData['capacity'] }) {
 // it's merged into a card that also has identity rows to show.
 function MetricsErrors({ m }: { m: HostMetrics | PanelError | undefined }) {
   if (m && 'error' in m) return <ErrNote message={m.error} />;
-  return (
-    <>
-      {m?.cpu_percent_error && <ErrNote message={m.cpu_percent_error} />}
-      {m?.mem_used_percent_error && <ErrNote message={m.mem_used_percent_error} />}
-    </>
-  );
+  return <ErrNotes failures={metricFailures(m)} />;
 }
 
 function HostError({ message }: { message: string }) {

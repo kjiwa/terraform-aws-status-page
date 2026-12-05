@@ -172,13 +172,13 @@ test('Host and Storage pan independently even though both call panel=host_metric
 });
 
 // The fixture's live arrays all hold numbers, so a dash can only be the panned window's.
-for (const [title, metric, readout] of [
-  ['Host', 'cpu_percent', 'CPU —'],
-  ['Host', 'mem_used_percent', 'memory —'],
-  ['Storage', 'disk_used_bytes_data', 'data — (—)'],
-  ['Storage', 'disk_total_bytes_data', 'data — ('],
-  ['Storage', 'disk_used_bytes_root', 'root — (—)'],
-  ['Storage', 'disk_total_bytes_root', 'root — ('],
+for (const [title, metric, readout, label] of [
+  ['Host', 'cpu_percent', 'CPU —', 'CPU'],
+  ['Host', 'mem_used_percent', 'memory —', 'Memory'],
+  ['Storage', 'disk_used_bytes_data', 'data — (—)', 'Data disk usage'],
+  ['Storage', 'disk_total_bytes_data', 'data — (', 'Data disk capacity'],
+  ['Storage', 'disk_used_bytes_root', 'root — (—)', 'Root disk usage'],
+  ['Storage', 'disk_total_bytes_root', 'root — (', 'Root disk capacity'],
 ] as const) {
   test(`${title} draws nothing live in place of a panned ${metric} that failed`, async ({
     page,
@@ -203,6 +203,6 @@ for (const [title, metric, readout] of [
     await expect
       .soft(card.getByRole('slider'))
       .toHaveAttribute('aria-valuetext', new RegExp(readout.replace(/[()]/g, '\\$&')));
-    await expect(card.locator('.err')).toHaveText("Couldn't load. Retry");
+    await expect(card.locator('.err')).toHaveText(`${label}: Couldn't load. Retry`);
   });
 }

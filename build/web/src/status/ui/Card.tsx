@@ -55,17 +55,42 @@ function focusHeading(card: Element | undefined): void {
   heading.focus({ preventScroll: true });
 }
 
-/** With `onRetry`, any message offers it; without, only a payload code offers the page's. */
-export function ErrNote({ message, onRetry }: { message: string; onRetry?: () => void }) {
+/** With `onRetry`, any message offers it; without, only a payload code offers the page's.
+ * `label` names what is missing. */
+export function ErrNote({
+  message,
+  label,
+  onRetry,
+}: {
+  message: string;
+  label?: string;
+  onRetry?: () => void;
+}) {
   const pageRetry = useContext(RetryContext);
   const sentence = SENTENCES.get(message);
   const retry = onRetry ?? (sentence ? pageRetry : null);
-  if (!retry) return <p class="err">{message}</p>;
+  const prefix = label ? `${label}: ` : '';
+  if (!retry) return <p class="err">{`${prefix}${message}`}</p>;
   return (
     <p class="err">
-      {`${sentence ?? message} `}
+      {`${prefix}${sentence ?? message} `}
       <RetryButton onClick={retry} />
     </p>
+  );
+}
+
+/** What is missing, and its message when it failed. */
+export type Failure = [label: string, message: string | undefined];
+
+/** One labelled note per failure, for a card that can hold several. */
+export function ErrNotes({ failures, onRetry }: { failures: Failure[]; onRetry?: () => void }) {
+  return (
+    <>
+      {failures.map(
+        ([label, message]) =>
+          message && <ErrNote key={label} label={label} message={message} onRetry={onRetry} />,
+      )}
+    </>
   );
 }
 
@@ -75,14 +100,12 @@ export function SeriesNotes({
   metricErrors = [],
 }: {
   series: SeriesState<unknown>;
-  metricErrors?: (string | undefined)[];
+  metricErrors?: Failure[];
 }) {
-  const messages = new Set([series.error, ...metricErrors].filter((m) => typeof m === 'string'));
   return (
     <>
-      {Array.from(messages, (message) => (
-        <ErrNote key={message} message={message} onRetry={series.retry} />
-      ))}
+      {series.error && <ErrNote message={series.error} onRetry={series.retry} />}
+      <ErrNotes failures={metricErrors} onRetry={series.retry} />
     </>
   );
 }

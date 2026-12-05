@@ -161,7 +161,9 @@ export function Deployment({
         {depBlock(sameDeployment ? 'Rollout · latest succeeded' : 'Rollout', d.latest, repo)}
         {!sameDeployment && depBlock('Rollout · latest succeeded', d.latest_succeeded, repo)}
       </div>
-      {!d.ecr_latest_image && d.ecr_error && <ErrNote message={d.ecr_error} />}
+      {!d.ecr_latest_image && d.ecr_error && (
+        <ErrNote label="Container image" message={d.ecr_error} />
+      )}
     </Card>
   );
 }

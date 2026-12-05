@@ -4,7 +4,7 @@ import type {
   PanelError,
 } from '../../generated/status-payload';
 import { fmtDate, fmtDuration } from '../../shared/format';
-import { Card, ErrNote } from '../ui/Card';
+import { Card, ErrNote, ErrNotes } from '../ui/Card';
 import { Kv, type KvValue } from '../ui/Kv';
 
 function lockState(v: boolean | undefined): string {
@@ -30,7 +30,11 @@ function localBlock(d: BackupsData) {
     return (
       <div>
         <h4>Local</h4>
-        {d.vault_error ? <ErrNote message={d.vault_error} /> : <p class="note">Not available.</p>}
+        {d.vault_error ? (
+          <ErrNote label="Local vault" message={d.vault_error} />
+        ) : (
+          <p class="note">Not available.</p>
+        )}
       </div>
     );
   }
@@ -80,9 +84,16 @@ function destinationBlock(d: BackupsData) {
           ['Last completed', d.latest_copy ? completedAt(d.latest_copy) : null],
         ]}
       />
-      {d.destination_error && <ErrNote message={d.destination_error} />}
+      {d.destination_error && <ErrNote label="Off-site vault" message={d.destination_error} />}
     </div>
   );
+}
+
+// Absent when the read failed, which is not zero.
+function failureCount(count: number | undefined): string | null {
+  if (count === undefined) return null;
+  if (count === 0) return 'None';
+  return `${count} failed job${count === 1 ? '' : 's'}`;
 }
 
 export function Backups({ d }: { d: BackupsData | PanelError | undefined }) {
@@ -117,21 +128,20 @@ export function Backups({ d }: { d: BackupsData | PanelError | undefined }) {
               )}
             </>,
           ],
-          [
-            'Failures (7d)',
-            d.failed_jobs_7d
-              ? `${d.failed_jobs_7d} failed job${d.failed_jobs_7d === 1 ? '' : 's'}`
-              : 'None',
-          ],
+          ['Failures (7d)', failureCount(d.failed_jobs_7d)],
         ]}
       />
       <div class="subgrid">
         {localBlock(d)}
         {destinationBlock(d)}
       </div>
-      {d.backup_jobs_error && <ErrNote message={d.backup_jobs_error} />}
-      {d.copy_jobs_error && <ErrNote message={d.copy_jobs_error} />}
-      {d.failed_jobs_error && <ErrNote message={d.failed_jobs_error} />}
+      <ErrNotes
+        failures={[
+          ['Last backup', d.backup_jobs_error],
+          ['Last copy', d.copy_jobs_error],
+          ['Failure count', d.failed_jobs_error],
+        ]}
+      />
     </Card>
   );
 }

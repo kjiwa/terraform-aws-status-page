@@ -414,10 +414,10 @@ def data_response(headers, context):
         panels = cached
     else:
         panels = collect_status(context)
-        # Never cache a degraded response -- a timed-out or failed branch is
-        # exactly the case where the next caller should get a fresh attempt,
-        # not the same failure replayed for up to DATA_CACHE_TTL_S.
-        if not is_degraded(panels):
+        # Never cache a failure the page offers Retry on: the next caller
+        # should get a fresh attempt, not the same failure replayed for up to
+        # DATA_CACHE_TTL_S.
+        if not is_retryable(panels):
             _data_cache.put(panels, now=now_ts)
 
     data = {"caller_role": role, "source_repo": SOURCE_REPO, **shared_fields()}
@@ -518,7 +518,7 @@ def series_response(headers, query):
     panel_data = _series_cache.get(cache_key, now=now_ts)
     if panel_data is None:
         panel_data = safe_section(f"series:{panel_name}", fn, end, [range_key])
-        if not is_error(panel_data):
+        if not is_retryable(panel_data):
             _series_cache.put(panel_data, cache_key, now=now_ts)
 
     return respond(
@@ -532,6 +532,7 @@ def series_response(headers, query):
 
 # The payload carries a code, never exception text; the log carries the detail.
 UNAVAILABLE = "unavailable"
+TIMED_OUT = "timed out"
 
 
 def failure_detail(e):
@@ -557,7 +558,7 @@ def is_error(v):
     """True for a branch result shaped like safe_section's own failure output
     ({"error": ...}), which is also the shape a handful of panels return for
     their own soft failures (host()'s missing ASG, image()'s missing AMI, the
-    "timed out" marker below). Used to decide what is safe to cache.
+    "timed out" marker below). Used to decide what the public route replaces.
     """
     return isinstance(v, dict) and "error" in v
 
@@ -565,10 +566,19 @@ def is_error(v):
 APP_PREFIX = "app:"
 
 
-def is_degraded(panels):
-    """True when any panel, or any app section, came back as an error."""
-    return any(is_error(v) for v in panels.values()) or any(
-        is_error(v) for v in panels["app"].values()
+def is_retryable(value):
+    """True when value holds a failure code under `error` or `*_error`, at any
+    depth. Any other message there is a permanent condition.
+    """
+    if isinstance(value, list):
+        return any(is_retryable(v) for v in value)
+    if not isinstance(value, dict):
+        return False
+    return any(
+        (key == "error" or key.endswith("_error"))
+        and v in (UNAVAILABLE, TIMED_OUT)
+        or is_retryable(v)
+        for key, v in value.items()
     )
 
 
@@ -642,7 +652,7 @@ def collect_status(context):
             futures.values(), timeout=max(0.0, deadline - time.monotonic())
         )
         results = {
-            name: (future.result() if future in done else {"error": "timed out"})
+            name: (future.result() if future in done else {"error": TIMED_OUT})
             for name, future in futures.items()
         }
     finally:
@@ -700,7 +710,7 @@ def public_response(context):
             futures.values(), timeout=max(0.0, deadline - time.monotonic())
         )
         results = {
-            name: future.result() if future in done else {"error": "timed out"}
+            name: future.result() if future in done else {"error": TIMED_OUT}
             for name, future in futures.items()
         }
     finally:

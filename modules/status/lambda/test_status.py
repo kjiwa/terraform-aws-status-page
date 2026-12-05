@@ -1346,14 +1346,25 @@ class SeriesResponseTests(unittest.TestCase):
             self._call({"panel": "reliability", "range": "24h", "end": end})
         self.assertEqual(mock_rel.call_count, 1)
 
-    def test_degraded_result_is_never_cached(self):
+    def test_a_result_holding_a_failure_code_is_never_cached(self):
+        for result in (
+            {"error": "unavailable"},
+            {"error": "timed out"},
+            {"cpu_percent_error": "unavailable"},
+        ):
+            with self.subTest(result=result):
+                self.assertEqual(self._producer_calls(result), 2)
+
+    def test_a_permanent_condition_is_cached(self):
+        self.assertEqual(self._producer_calls({"error": "boom"}), 1)
+
+    def _producer_calls(self, result):
+        status._series_cache.clear()
         end = status.iso(datetime.datetime.now(UTC) - datetime.timedelta(days=5))
-        with mock.patch.object(
-            status, "reliability", return_value={"error": "boom"}
-        ) as mock_rel:
+        with mock.patch.object(status, "reliability", return_value=result) as mock_rel:
             self._call({"panel": "reliability", "range": "24h", "end": end})
             self._call({"panel": "reliability", "range": "24h", "end": end})
-        self.assertEqual(mock_rel.call_count, 2)
+        return mock_rel.call_count
 
 
 class ReliabilityNowKeysTests(unittest.TestCase):
@@ -3550,13 +3561,41 @@ class AppSectionTests(unittest.TestCase):
     def test_no_sections_is_an_empty_app(self):
         self.assertEqual(self.collect({})["app"], {})
 
-    def test_a_failed_app_section_is_not_cached(self):
+
+class DataCacheTests(unittest.TestCase):
+    def cached(self, panels):
         status._data_cache.clear()
         self.addCleanup(status._data_cache.clear)
-        panels = {"app": {"bad": {"error": "x"}}, "incidents": []}
         with mock.patch.object(status, "collect_status", return_value=panels):
             status.data_response({"x-token": "ok"}, FakeContext())
-        self.assertIsNone(status._data_cache.get())
+        return status._data_cache.get() is not None
+
+    def test_a_failure_code_at_any_depth_is_not_cached(self):
+        for panels in (
+            {"app": {}, "backups": {"error": "unavailable"}},
+            {"app": {}, "incidents": {"error": "timed out"}},
+            {"app": {"bad": {"error": "unavailable"}}},
+            {"app": {}, "deployment": {"ecr_error": "unavailable"}},
+            {"app": {}, "storage": {"volume_error": "unavailable"}},
+            {"app": {}, "backups": {"vault_error": "unavailable"}},
+            {"app": {}, "backups": {"destination_error": "unavailable"}},
+            {"app": {}, "backups": {"backup_jobs_error": "unavailable"}},
+            {"app": {}, "backups": {"copy_jobs_error": "unavailable"}},
+            {"app": {}, "backups": {"failed_jobs_error": "unavailable"}},
+            {"app": {}, "host_metrics": {"cpu_percent_error": "unavailable"}},
+            {"app": {}, "image": {"images": [{"error": "unavailable"}]}},
+        ):
+            with self.subTest(panels=panels):
+                self.assertFalse(self.cached(panels))
+
+    def test_a_permanent_condition_is_cached(self):
+        for panels in (
+            {"app": {}, "deployment": {"error": "no deployments found"}},
+            {"app": {}, "image": {"images": [{"error": "AMI ami-1 not found"}]}},
+            {"app": {"release": {"rows": [{"value": "unavailable"}]}}},
+        ):
+            with self.subTest(panels=panels):
+                self.assertTrue(self.cached(panels))
 
 
 class OptionalDeploymentTests(unittest.TestCase):
