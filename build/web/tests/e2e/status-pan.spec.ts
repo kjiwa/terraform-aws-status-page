@@ -3,6 +3,7 @@
  * rather than jsdom.
  */
 import type { Page } from '@playwright/test';
+import { seriesFor } from '../support/payload.ts';
 import { ALL_TOGGLES_ON } from '../support/shell.ts';
 import { expect, test, type StartStatusOptions } from './fixtures.ts';
 
@@ -125,7 +126,9 @@ test('a pan error keeps the live strip and tiles, and shows a note', async ({
 
   await card.locator('.window-nav').getByRole('button', { name: 'Earlier window' }).click();
 
-  await expect(card.locator('.range-scope .err')).toHaveText('ThrottlingException: Rate exceeded');
+  await expect(card.locator('.range-scope .err')).toHaveText(
+    'ThrottlingException: Rate exceeded Retry',
+  );
   const stripClassesAfter = await card
     .locator('.strip > div')
     .evaluateAll((els: HTMLElement[]) => els.map((el) => el.className));
@@ -167,3 +170,42 @@ test('Host and Storage pan independently even though both call panel=host_metric
   await expect(hostNav.locator('span')).not.toHaveText('Live');
   await expect(storageNav.locator('span')).toHaveText('Live');
 });
+
+// The fixture's live arrays all hold numbers, so a dash can only be the panned window's.
+for (const [title, metric, readout, label] of [
+  ['Host', 'cpu_percent', 'CPU —', 'CPU'],
+  ['Host', 'mem_used_percent', 'memory —', 'Memory'],
+  ['Storage', 'disk_used_bytes_data', 'data — (—)', 'Data disk usage'],
+  ['Storage', 'disk_total_bytes_data', 'data — (', 'Data disk capacity'],
+  ['Storage', 'disk_used_bytes_root', 'root — (—)', 'Root disk usage'],
+  ['Storage', 'disk_total_bytes_root', 'root — (', 'Root disk capacity'],
+] as const) {
+  test(`${title} draws nothing live in place of a panned ${metric} that failed`, async ({
+    page,
+    startStatus,
+  }) => {
+    const series = seriesFor(ALL_TOGGLES_ON, 'host_metrics', '30d', '2026-05-09T12:00:00Z');
+    const data: Record<string, unknown> = { ...series.data, [`${metric}_error`]: 'unavailable' };
+    delete data[metric];
+    await gotoStatus(page, startStatus, {
+      server: {
+        toggles: ALL_TOGGLES_ON,
+        seriesOverride: { status: 200, body: { ...series, data } },
+      },
+      tokens: { access: 'e2e-access-token' },
+    });
+
+    const card = page.locator('.card', { has: page.locator('h3', { hasText: title }) });
+    await card.getByRole('button', { name: 'Earlier window' }).click();
+
+    await expect(card.locator('.window-nav span')).not.toHaveText('Live');
+    // Soft, so a missing note is reported beside a wrong readout.
+    await expect
+      .soft(card.getByRole('slider'))
+      .toHaveAttribute(
+        'aria-valuetext',
+        new RegExp(readout.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+      );
+    await expect(card.locator('.err')).toHaveText(`${label}: Couldn't load. Retry`);
+  });
+}

@@ -7,7 +7,7 @@ export interface GateState {
   extra?: string | number;
 }
 
-export function Gate({ kind, extra }: GateState) {
+export function Gate({ kind, extra, onRetry }: GateState & { onRetry: () => void }) {
   let h: string;
   let p: string;
   let link: string | null = null;
@@ -30,6 +30,11 @@ export function Gate({ kind, extra }: GateState) {
         <a class="btn" href={link}>
           Sign in
         </a>
+      )}
+      {kind === 'error' && (
+        <button type="button" class="btn" onClick={onRetry}>
+          Retry
+        </button>
       )}
     </div>
   );

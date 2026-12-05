@@ -221,9 +221,25 @@ export function appSectionsPayload(): GETStatusDataResponse {
   return data;
 }
 
+/**
+ * The full payload with content no box fits: an unbroken service name, amounts
+ * past the budget, and an unbroken error message.
+ */
+export function overflowPayload(): GETStatusDataResponse {
+  const data = structuredClone(fullFixture);
+  const amount = 123456789012;
+  data.cost = {
+    month_to_date_usd: amount,
+    top_services: [{ service: 'AmazonService'.padEnd(60, 'x'), amount_usd: amount }],
+    budget_usd: amount,
+  };
+  data.app = { broken: { error: 'AccessDeniedException'.padEnd(120, 'x') } };
+  return data;
+}
+
 type PublicIncident = Pick<Episode, 'started' | 'duration_s' | 'cause' | 'planned'>;
 
-type PublicChange = Pick<Change, 'at' | 'kind' | 'creator' | 'outcome'>;
+type PublicChange = Pick<Change, 'at' | 'kind' | 'creator' | 'outcome' | 'deliberate'>;
 
 export interface PublicPayload {
   reliability: GETStatusDataResponse['reliability'];
@@ -231,10 +247,8 @@ export interface PublicPayload {
   changes: PublicChange[] | { error: string };
   interruptions: { time: string; outage_s: number | null; paired: boolean }[] | { error: string };
   spot_enabled: boolean;
+  ranges: GETStatusDataResponse['ranges'];
 }
-
-/** status.py's DELIBERATE_DEPLOYMENT_CREATORS, as the test env sets it. */
-const DELIBERATE_CREATORS = ['user', 'codeDeployRollback'];
 
 /**
  * GET /status/public's body when PUBLIC_RELIABILITY is on: reliability
@@ -252,6 +266,7 @@ export function publicFrom(data: GETStatusDataResponse): PublicPayload {
   const { incidents, changes, interruptions } = data;
   return {
     spot_enabled: data.spot_enabled,
+    ranges: data.ranges,
     reliability: data.reliability,
     incidents: Array.isArray(incidents)
       ? incidents.map((ep) => ({
@@ -263,8 +278,14 @@ export function publicFrom(data: GETStatusDataResponse): PublicPayload {
       : incidents,
     changes: Array.isArray(changes)
       ? changes
-          .filter((c) => c.kind !== 'deploy' || DELIBERATE_CREATORS.includes(c.creator ?? ''))
-          .map((c) => ({ at: c.at, kind: c.kind, creator: c.creator, outcome: c.outcome }))
+          .filter((c) => c.deliberate)
+          .map(({ at, kind, creator, outcome, deliberate }) => ({
+            at,
+            kind,
+            creator,
+            outcome,
+            deliberate,
+          }))
       : changes,
     interruptions: Array.isArray(interruptions)
       ? interruptions.map((w) => ({

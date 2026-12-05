@@ -266,6 +266,18 @@ describe('Changes card', () => {
     expect(titled).toHaveLength(1);
   });
 
+  it('lists a change as deliberate from the flag alone', async () => {
+    const data = payloadFor(ALL_TOGGLES_ON);
+    const base = { kind: 'deploy', outcome: 'succeeded', duration_s: 60 } as const;
+    const rest = { ...base, description: null, down_s: 0 };
+    data.changes = [
+      { ...rest, at: '2026-06-13T12:00:00Z', id: 'd-1', creator: 'user', deliberate: false },
+      { ...rest, at: '2026-06-12T12:00:00Z', id: 'd-2', creator: 'release-bot', deliberate: true },
+    ];
+    const c = changesCard(await mountOperator(data));
+    expect(rows(c).map((x) => x.at(-1))).toEqual(['d-2']);
+  });
+
   it('on the public route lists the carried columns with no filter to flip', async () => {
     const c = changesCard(await mountPublic());
     expect(headers(c)).toEqual(['Time (UTC)', 'Change', 'Outcome']);
@@ -329,5 +341,30 @@ describe('Reclaim warnings table', () => {
     expect(headers(pubDet)).toEqual(['Warning (UTC)', 'Outage']);
     expect(pubDet?.textContent).toContain('paired');
     expect(pubDet?.textContent).not.toContain('t3.nano');
+  });
+});
+
+describe('a payload without ranges', () => {
+  const notes = (m: Mounted) =>
+    [...m.document.querySelectorAll('.card')]
+      .filter((c) => c.querySelector('.err')?.textContent?.startsWith('Could not render'))
+      .map((c) => c.querySelector('h3')?.textContent);
+
+  function oldShape(): GETStatusDataResponse {
+    const data = payloadFor(ALL_TOGGLES_ON);
+    delete (data as Partial<GETStatusDataResponse>).ranges;
+    return data;
+  }
+
+  it('notes each ranged operator panel and renders the rest', async () => {
+    const m = await mountOperator(oldShape());
+    expect(notes(m)).toEqual(['Reliability', 'Incidents', 'Storage', 'Host', 'Bedrock']);
+    expect(card(m, 'Changes')?.querySelector('tbody tr')).not.toBeNull();
+  });
+
+  it('notes each ranged public panel and renders the rest', async () => {
+    const m = await mountPublic(oldShape());
+    expect(notes(m)).toEqual(['Reliability', 'Incidents']);
+    expect(card(m, 'Changes')?.querySelector('tbody tr')).not.toBeNull();
   });
 });

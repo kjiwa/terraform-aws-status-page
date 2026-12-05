@@ -4,7 +4,7 @@ import type {
   PanelError,
 } from '../../generated/status-payload';
 import { fmtDate, fmtDuration } from '../../shared/format';
-import { Card, ErrNote } from '../ui/Card';
+import { Card, ErrNote, ErrNotes } from '../ui/Card';
 import { Kv, type KvValue } from '../ui/Kv';
 
 function lockState(v: boolean | undefined): string {
@@ -26,63 +26,57 @@ function completedAt(comp: NonNullable<CompletionSummary>): KvValue {
 }
 
 function localBlock(d: BackupsData) {
-  if (!d.local) {
-    return (
-      <div>
-        <h4>Local</h4>
-        <p class="note">{d.vault_error || 'Not available.'}</p>
-      </div>
-    );
-  }
   const loc = d.local;
   return (
     <div>
       <h4>Local</h4>
-      <Kv
-        pairs={[
-          ['Vault', loc.name],
-          ['Region', loc.region],
-          ['Recovery points', loc.recovery_points],
-          ['Lock', lockState(loc.locked)],
-          ['Retention', d.retention_days == null ? null : `${d.retention_days}d`],
-          ['Last completed', d.latest_backup ? completedAt(d.latest_backup) : null],
-        ]}
-      />
+      {loc && (
+        <Kv
+          pairs={[
+            ['Vault', loc.name],
+            ['Region', loc.region],
+            ['Recovery points', loc.recovery_points],
+            ['Lock', lockState(loc.locked)],
+            ['Retention', d.retention_days == null ? null : `${d.retention_days}d`],
+            ['Last completed', d.latest_backup ? completedAt(d.latest_backup) : null],
+          ]}
+        />
+      )}
+      {!loc && !d.vault_error && <p class="note">Not available.</p>}
+      {d.vault_error && <ErrNote label="Local vault" message={d.vault_error} />}
     </div>
   );
 }
 
-// A destination_error only ever accompanies an already-present
-// d.destination, so the two cases below are mutually exclusive: "not
-// configured" (no destination block at all) never needs to carry an error
-// of its own.
 function destinationBlock(d: BackupsData) {
-  if (!d.destination) {
-    return (
-      <div>
-        <h4>Off-site</h4>
-        <p class="note">Not configured.</p>
-      </div>
-    );
-  }
   const dest = d.destination;
   return (
     <div>
       <h4>Off-site</h4>
-      <Kv
-        pairs={[
-          ['Vault', dest.name],
-          ['Region', dest.region],
-          ['Account', dest.account_id],
-          ['Recovery points', dest.recovery_points],
-          ['Lock', lockState(dest.locked)],
-          ['Retention', d.remote_retention_days == null ? null : `${d.remote_retention_days}d`],
-          ['Last completed', d.latest_copy ? completedAt(d.latest_copy) : null],
-        ]}
-      />
-      {d.destination_error && <ErrNote message={d.destination_error} />}
+      {dest && (
+        <Kv
+          pairs={[
+            ['Vault', dest.name],
+            ['Region', dest.region],
+            ['Account', dest.account_id],
+            ['Recovery points', dest.recovery_points],
+            ['Lock', lockState(dest.locked)],
+            ['Retention', d.remote_retention_days == null ? null : `${d.remote_retention_days}d`],
+            ['Last completed', d.latest_copy ? completedAt(d.latest_copy) : null],
+          ]}
+        />
+      )}
+      {!dest && !d.destination_error && <p class="note">Not configured.</p>}
+      {d.destination_error && <ErrNote label="Off-site vault" message={d.destination_error} />}
     </div>
   );
+}
+
+// Absent when the read failed, which is not zero.
+function failureCount(count: number | undefined): string | null {
+  if (count === undefined) return null;
+  if (count === 0) return 'None';
+  return `${count} failed job${count === 1 ? '' : 's'}`;
 }
 
 export function Backups({ d }: { d: BackupsData | PanelError | undefined }) {
@@ -104,9 +98,9 @@ export function Backups({ d }: { d: BackupsData | PanelError | undefined }) {
             // A <wbr> here wouldn't help: the cron string is full of
             // ordinary spaces, each already a valid break point, so the
             // browser's greedy line-breaking lands mid-schedule
-            // regardless. white-space: nowrap on the schedule span makes
-            // it one unbreakable unit; the plain space text node before it
-            // is the only point still allowed to wrap.
+            // regardless. The nowrap span keeps the schedule as one unit
+            // while it fits; the plain space text node before it is where
+            // the line wraps.
             <>
               {(d.mode || '—').replace(/_/g, '-')}
               {d.schedule && (
@@ -117,21 +111,20 @@ export function Backups({ d }: { d: BackupsData | PanelError | undefined }) {
               )}
             </>,
           ],
-          [
-            'Failures (7d)',
-            d.failed_jobs_7d
-              ? `${d.failed_jobs_7d} failed job${d.failed_jobs_7d === 1 ? '' : 's'}`
-              : 'None',
-          ],
+          ['Failures (7d)', failureCount(d.failed_jobs_7d)],
         ]}
       />
       <div class="subgrid">
         {localBlock(d)}
         {destinationBlock(d)}
       </div>
-      {d.backup_jobs_error && <ErrNote message={d.backup_jobs_error} />}
-      {d.copy_jobs_error && <ErrNote message={d.copy_jobs_error} />}
-      {d.failed_jobs_error && <ErrNote message={d.failed_jobs_error} />}
+      <ErrNotes
+        failures={[
+          ['Last backup', d.backup_jobs_error],
+          ['Last copy', d.copy_jobs_error],
+          ['Failure count', d.failed_jobs_error],
+        ]}
+      />
     </Card>
   );
 }

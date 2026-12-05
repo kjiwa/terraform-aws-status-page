@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import type { Change, PanelError } from '../../generated/status-payload';
 import { fmtDate, fmtDuration, fmtStamp } from '../../shared/format';
-import { changeLabel, isDeliberateChange, outcomeLabel, triggerLabel } from '../causes';
+import { changeLabel, outcomeLabel, triggerLabel } from '../causes';
 import { Card, ErrNote } from '../ui/Card';
 import { ToggleGroup } from '../ui/ToggleGroup';
 
@@ -96,7 +96,7 @@ export function Changes({ d }: { d: Change[] | PanelError | undefined }) {
   }
 
   const sorted = [...d].sort((a, b) => (a.at < b.at ? 1 : -1));
-  const deliberate = sorted.filter(isDeliberateChange);
+  const deliberate = sorted.filter((c) => c.deliberate);
   // The public route lists deliberate changes only, so there is nothing to flip.
   const filterable = deliberate.length < sorted.length;
   const all = filterable && filter === 'all';

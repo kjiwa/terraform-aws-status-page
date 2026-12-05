@@ -6,9 +6,10 @@
  */
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { appSectionsPayload, payloadFor } from '../support/payload.ts';
+import { appSectionsPayload, overflowPayload, payloadFor } from '../support/payload.ts';
 import { ALL_TOGGLES_ON, THEME_KEY, type Toggles } from '../support/shell.ts';
-import { expect, test } from './fixtures.ts';
+import type { Page } from '@playwright/test';
+import { expect, test, type StartStatus } from './fixtures.ts';
 
 const VIEWPORTS = [
   { width: 320, height: 800 },
@@ -128,4 +129,65 @@ for (const viewport of VIEWPORTS) {
       }
     });
   }
+}
+
+async function openOverflowing(page: Page, startStatus: StartStatus): Promise<void> {
+  await page.setViewportSize(VIEWPORTS[0]);
+  const baseURL = await startStatus({
+    server: { toggles: ALL_TOGGLES_ON, dataOverride: { status: 200, body: overflowPayload() } },
+    tokens: { access: 'e2e-access-token' },
+  });
+  await page.goto(`${baseURL}/status`);
+  await expect(page.locator('.bar-row').first()).toBeVisible();
+}
+
+test('every cost bar row child stays within its track at 320px', async ({ page, startStatus }) => {
+  await openOverflowing(page, startStatus);
+
+  // Text spills without widening its box, so the contents are measured, not the box.
+  const spills = await page.evaluate(() => {
+    const out: string[] = [];
+    for (const row of document.querySelectorAll('.bar-row')) {
+      const edge = row.getBoundingClientRect();
+      for (const child of row.children) {
+        const box = child.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(child);
+        const content = range.getBoundingClientRect();
+        const left = Math.min(box.left, content.width ? content.left : box.left);
+        const right = Math.max(box.right, content.width ? content.right : box.right);
+        const over = Math.max(
+          box.left - left,
+          right - box.right,
+          edge.left - box.left,
+          box.right - edge.right,
+        );
+        if (over > 0.5) out.push(`${child.className}: ${Math.round(over)}px`);
+      }
+    }
+    return out;
+  });
+  expect(spills).toEqual([]);
+});
+
+// Fonts differ between platforms; added letter spacing stands in for the widest.
+for (const spacing of ['normal', '3px']) {
+  test(`no element is wider than its box at 320px, letter spacing ${spacing}`, async ({
+    page,
+    startStatus,
+  }) => {
+    await openOverflowing(page, startStatus);
+    await page.addStyleTag({ content: `* { letter-spacing: ${spacing} !important; }` });
+
+    const wide = await page.evaluate(() => {
+      const out: string[] = [];
+      for (const el of document.querySelectorAll<HTMLElement>('#panels *')) {
+        if (!el.clientWidth || /auto|scroll/.test(getComputedStyle(el).overflowX)) continue;
+        const over = el.scrollWidth - el.clientWidth;
+        if (over > 1) out.push(`${el.tagName.toLowerCase()}.${el.className}: ${over}px`);
+      }
+      return out;
+    });
+    expect(wide).toEqual([]);
+  });
 }

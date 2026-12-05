@@ -1,6 +1,6 @@
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PanelBoundary } from '../../src/status/ui/PanelBoundary.tsx';
 
 function Boom(): never {
@@ -11,6 +11,7 @@ let host: HTMLElement;
 
 afterEach(() => {
   render(null, host);
+  vi.restoreAllMocks();
 });
 
 async function mount(ui: preact.ComponentChildren) {
@@ -21,6 +22,7 @@ async function mount(ui: preact.ComponentChildren) {
 
 describe('PanelBoundary', () => {
   it('replaces a throwing panel with a titled error card and keeps siblings', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     const root = await mount(
       <>
         <PanelBoundary title="Host">
@@ -38,13 +40,14 @@ describe('PanelBoundary', () => {
     const cards = root.querySelectorAll('.card');
     expect(cards).toHaveLength(2);
     expect(cards[0]?.querySelector('h3')?.textContent).toBe('Host');
-    expect(cards[0]?.querySelector('p.err')?.textContent).toBe(
-      'Could not render this panel: kaboom',
-    );
+    expect(cards[0]?.querySelector('p.err')?.textContent).toBe('Could not render this panel.');
+    expect(root.textContent).not.toContain('kaboom');
+    expect(logged).toHaveBeenCalledWith(new Error('kaboom'));
     expect(cards[1]?.querySelector('p.ok')?.textContent).toBe('fine');
   });
 
   it('clears the error card when the data it renders changes', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     let broken = true;
     function Maybe() {
       if (broken) throw new Error('bad poll');
@@ -57,7 +60,7 @@ describe('PanelBoundary', () => {
       </PanelBoundary>
     );
     await act(() => render(view(1), host));
-    expect(host.querySelector('p.err')?.textContent).toContain('bad poll');
+    expect(host.querySelector('p.err')).not.toBeNull();
 
     broken = false;
     await act(() => render(view(1), host));

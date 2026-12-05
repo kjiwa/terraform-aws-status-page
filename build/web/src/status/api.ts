@@ -66,7 +66,7 @@ export async function fetchStatusData(): Promise<ApiResult> {
 
 export type PublicData = Pick<
   GETStatusDataResponse,
-  'reliability' | 'incidents' | 'changes' | 'interruptions' | 'spot_enabled'
+  'reliability' | 'incidents' | 'changes' | 'interruptions' | 'spot_enabled' | 'ranges'
 >;
 
 export type PublicResult =

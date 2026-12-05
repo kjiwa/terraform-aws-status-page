@@ -6,6 +6,7 @@ export default [
       sourceType: 'script',
     },
     rules: {
+      complexity: 'error',
       'no-undef': 'error',
       'no-unused-vars': ['error', { varsIgnorePattern: '^handler$' }],
     },

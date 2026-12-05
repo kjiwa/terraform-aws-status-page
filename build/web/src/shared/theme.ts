@@ -10,13 +10,23 @@ import { TOKEN_NAMES, type ThemeChoice, type TokenName } from '../status/config'
  * supplies the set that matches the scheme it returns.
  */
 
-/** White vs near-black text over a solid color, by luminance. */
+const WHITE = '#ffffff';
+const BLACK = '#000000';
+
+/** Whichever of white and black contrasts more with a solid color (WCAG 2 ratio). */
 export function onColor(hex: string): string {
   const parsed = parseHex(hex);
-  if (!parsed) return '#ffffff';
-  const [r, g, b] = parsed;
-  const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-  return lum > 0.6 ? 'rgba(0,0,0,0.87)' : '#ffffff';
+  if (!parsed) return WHITE;
+  const lum = relativeLuminance(parsed);
+  return 1.05 / (lum + 0.05) >= (lum + 0.05) / 0.05 ? WHITE : BLACK;
+}
+
+function relativeLuminance([r, g, b]: [number, number, number]): number {
+  const linear = (channel: number) => {
+    const c = channel / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
 }
 
 function parseHex(hex: string): [number, number, number] | null {

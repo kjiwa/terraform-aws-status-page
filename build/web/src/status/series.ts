@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { PanelError } from '../generated/status-payload';
 import type { GETStatusSeriesResponse } from '../generated/status-series';
 import { fetchStatusJson } from './api';
 import type { RangeKey } from './ranges';
@@ -11,16 +10,20 @@ export interface SeriesState<T> {
    * corresponding <pathPrefix>/data key -- or null before the first one lands.
    * Every panel falls back to its own live prop when this is null, so a
    * resting/loading/error state never blanks a chart. */
-  data: (T | PanelError) | null;
+  data: T | null;
   /** The server's own echoed `end` from that same fetch -- what WindowNav's
    * label reads, not the `end` this hook was called with: the two agree in
    * practice, but the echo keeps the label's source of truth server-side. */
   end: string | null;
   loading: boolean;
   error: string | null;
+  /** Fetches the current window again. */
+  retry: () => void;
 }
 
-const RESTING: SeriesState<never> = { data: null, end: null, loading: false, error: null };
+type Fetched<T> = Omit<SeriesState<T>, 'retry'> & { range?: RangeKey };
+
+const RESTING: Fetched<never> = { data: null, end: null, loading: false, error: null };
 
 /**
  * GET <pathPrefix>/series for one panel/range/end. `end === null` is the resting
@@ -39,15 +42,16 @@ export function useSeries<T>(
   range: RangeKey | undefined,
   end: string | null,
 ): SeriesState<T> {
-  const [state, setState] = useState<SeriesState<T>>(RESTING);
+  const [state, setState] = useState<Fetched<T>>(RESTING);
+  const [attempt, setAttempt] = useState(0);
   // main.tsx's options.debounceRendering = (cb) => cb() (synchronous
   // rendering, no batching -- see that file's comment) means a single
   // click can trigger a mid-render bailout elsewhere in the same component
   // (useResettableIndex's resetKey-changed correction) that re-invokes this
   // hook a second time before commit, with the identical (panel, range,
-  // end) tuple -- this ref is a plain request-dedup guard against issuing
-  // two <pathPrefix>/series fetches for what is, from the caller's side, one
-  // pan.
+  // end, attempt) tuple -- this ref is a plain request-dedup guard against
+  // issuing two <pathPrefix>/series fetches for what is, from the caller's
+  // side, one pan.
   const lastKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -56,7 +60,7 @@ export function useSeries<T>(
       lastKeyRef.current = null;
       return;
     }
-    const requestKey = `${panel}:${range}:${end}`;
+    const requestKey = `${panel}:${range}:${end}:${attempt}`;
     if (lastKeyRef.current === requestKey) return;
     lastKeyRef.current = requestKey;
 
@@ -77,7 +81,13 @@ export function useSeries<T>(
           return;
         }
         const body = (await r.json()) as GETStatusSeriesResponse;
-        setState({ data: body.data as T | PanelError, end: body.end, loading: false, error: null });
+        // A failed section answers 200 with a code in place of its data.
+        if ('error' in body.data) {
+          const { error } = body.data;
+          setState((prev) => ({ ...prev, loading: false, error }));
+          return;
+        }
+        setState({ data: body.data as T, end: body.end, range, loading: false, error: null });
       })
       .catch(() => {
         if (!cancelled) setState((prev) => ({ ...prev, loading: false, error: 'network error' }));
@@ -86,7 +96,15 @@ export function useSeries<T>(
     return () => {
       cancelled = true;
     };
-  }, [panel, range, end]);
+  }, [panel, range, end, attempt]);
 
-  return state;
+  // Another range's data is not this window: it goes, and its end with it.
+  const current = state.range === range;
+  return {
+    data: current ? state.data : null,
+    end: current ? state.end : null,
+    loading: state.loading,
+    error: state.error,
+    retry: () => setAttempt((n) => n + 1),
+  };
 }

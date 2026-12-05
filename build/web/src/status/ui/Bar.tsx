@@ -29,7 +29,11 @@ export function Bar({
         }
       />
       {showTick && (
-        <div class="meter-tick" style={{ left: `${Math.max(0, Math.min(1, tick)) * 100}%` }} />
+        // Scaled to the track less the tick's width: the track clips anything past it.
+        <div
+          class="meter-tick"
+          style={{ left: `calc((100% - 2px) * ${Math.max(0, Math.min(1, tick))})` }}
+        />
       )}
     </div>
   );

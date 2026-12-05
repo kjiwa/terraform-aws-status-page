@@ -1,18 +1,17 @@
 import { useState } from 'preact/hooks';
 import { fmtDate } from '../../shared/format';
-import { RANGE_SPAN_S, type RangeKey } from '../ranges';
+import { specOf, useRanges, type RangeKey } from '../ranges';
 
 // CloudWatch's own retention ceiling for hourly-and-coarser rollups --
-// status.py's SERIES_MAX_AGE_DAYS, mirrored here the same way ranges.ts
-// already mirrors RANGES: this file stays ignorant of *why* 455, only of
-// the clamp `end` must respect, and the server is the one that actually
+// status.py's SERIES_MAX_AGE_DAYS, mirrored here: this file stays ignorant
+// of *why* 455, only of the clamp `end` must respect, and the server is the one that actually
 // enforces it. A surface with a shorter history passes its own maxAgeDays.
 const SERIES_MAX_AGE_DAYS = 455;
 
 /**
  * ◀ / ▶ / Now, plus the panned window's own label -- rendered next to a
  * surface's RangeSelector inside .range-scope. One click moves a full window
- * (`range`'s own span, from ranges.ts's RANGE_SPAN_S): ◀ disabled once a
+ * (`range`'s own window_s, from the payload): ◀ disabled once a
  * further pan would pass the 455-day clamp (or `maxAgeDays`), ▶ disabled at the live edge
  * (`end === null`) and clamped back to it rather than allowed to overshoot
  * into the future.
@@ -41,7 +40,7 @@ export function WindowNav({
   // order of a session. forward() re-reads the real clock since it's an
   // event handler, not render.
   const [mountedAtMs] = useState(() => Date.now());
-  const spanMs = RANGE_SPAN_S[range] * 1000;
+  const spanMs = specOf(useRanges(), range).window_s * 1000;
   const currentMs = end === null ? mountedAtMs : new Date(end).getTime();
   const earliestMs = mountedAtMs - maxAgeDays * 86400 * 1000;
 

@@ -4,14 +4,9 @@
  * grouping, the recovery split, the strip's time axis. No DOM; edges named in each title.
  */
 import { describe, expect, it } from 'vitest';
-import type { Change, Episode, Interruption } from '../../src/generated/status-payload.d.ts';
+import type { Episode, Interruption } from '../../src/generated/status-payload.d.ts';
 import { labelPlacement, niceTicks } from '../../src/status/charts/BarChart.tsx';
-import {
-  CAUSE_CLASSES,
-  causeClass,
-  isDeliberateChange,
-  triggerLabel,
-} from '../../src/status/causes.ts';
+import { CAUSE_CLASSES, causeClass, triggerLabel } from '../../src/status/causes.ts';
 import {
   cellIncidents,
   cellLabel,
@@ -19,7 +14,7 @@ import {
   incidentsText,
   stripWindow,
 } from '../../src/status/events.ts';
-import { cellOf, gridFor, RANGE_ORDER } from '../../src/status/ranges.ts';
+import { cellOf, gridFor, specOf, type RangeKey } from '../../src/status/ranges.ts';
 import {
   hasSpotActivity,
   isSpotEpisode,
@@ -35,6 +30,9 @@ import { ALL_TOGGLES_ON } from '../support/shell.ts';
 
 const NOW = Date.parse('2026-06-17T12:00:00Z'); // a Wednesday
 const DAY = 86400_000;
+
+const { ranges } = payloadFor(ALL_TOGGLES_ON);
+const grid = (key: RangeKey) => gridFor(specOf(ranges, key), NOW);
 
 function iso(ms: number): string {
   return new Date(ms).toISOString();
@@ -84,15 +82,15 @@ describe('median and percentile', () => {
 
 describe('gridFor and cellOf', () => {
   it('tiles each range with its own cell count back from the end', () => {
-    const counts = RANGE_ORDER.map((k) => gridFor(k, NOW).count);
+    const counts = ranges.map((r) => gridFor(r, NOW).count);
     expect(counts).toEqual([24, 28, 30, 90, 52]);
-    const g = gridFor('7d', NOW);
+    const g = grid('7d');
     expect(g.endMs).toBe(NOW);
     expect(g.endMs - g.startMs).toBe(28 * 6 * 3600_000);
   });
 
   it('puts the start in the first cell and the end in the last, and nothing outside', () => {
-    const g = gridFor('30d', NOW);
+    const g = grid('30d');
     expect(cellOf(g, g.startMs)).toBe(0);
     expect(cellOf(g, g.endMs)).toBe(29);
     expect(cellOf(g, g.startMs - 1)).toBe(-1);
@@ -103,7 +101,7 @@ describe('gridFor and cellOf', () => {
 
 describe('incidentCounts', () => {
   it('stacks counts per cell in cause-class order, ignoring episodes outside the grid', () => {
-    const g = gridFor('30d', NOW);
+    const g = grid('30d');
     const planned = { planned: true, cause: 'deploy' } as const;
     const counts = incidentCounts(g, [
       reclaim(NOW - 1000),
@@ -122,9 +120,9 @@ describe('incidentCounts', () => {
 
 describe('cellLabel', () => {
   it('reads as an hour for sub-day cells, a date for day cells, a date span for week cells', () => {
-    expect(cellLabel(gridFor('24h', NOW), 23).title).toBe('2026-06-17 11:00 UTC');
-    expect(cellLabel(gridFor('30d', NOW), 29).title).toBe('2026-06-16');
-    expect(cellLabel(gridFor('1y', NOW), 51).title).toBe('2026-06-10 – 2026-06-16');
+    expect(cellLabel(grid('24h'), 23).title).toBe('2026-06-17 11:00 UTC');
+    expect(cellLabel(grid('30d'), 29).title).toBe('2026-06-16');
+    expect(cellLabel(grid('1y'), 51).title).toBe('2026-06-10 – 2026-06-16');
   });
 });
 
@@ -346,14 +344,6 @@ describe('cause classes', () => {
     expect(causeClass({ cause: 'spot-reclaim', planned: false })).toBe('spot');
     expect(causeClass({ cause: 'deploy', planned: true })).toBe('planned');
     expect(causeClass({ cause: 'health-replace', planned: false })).toBe('unplanned');
-  });
-
-  it('counts a deploy as deliberate only for a user or a rollback, and any instance refresh', () => {
-    const c = (creator: string | null, kind: Change['kind'] = 'deploy') => ({ kind, creator });
-    expect(isDeliberateChange(c('user'))).toBe(true);
-    expect(isDeliberateChange(c('codeDeployRollback'))).toBe(true);
-    expect(isDeliberateChange(c('autoscaling'))).toBe(false);
-    expect(isDeliberateChange(c(null, 'instance-refresh'))).toBe(true);
   });
 
   it('names the trigger of a change', () => {

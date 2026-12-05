@@ -414,19 +414,31 @@ def data_response(headers, context):
         panels = cached
     else:
         panels = collect_status(context)
-        # Never cache a degraded response -- a timed-out or failed branch is
-        # exactly the case where the next caller should get a fresh attempt,
-        # not the same failure replayed for up to DATA_CACHE_TTL_S.
-        if not is_degraded(panels):
+        # Never cache a failure the page offers Retry on: the next caller
+        # should get a fresh attempt, not the same failure replayed for up to
+        # DATA_CACHE_TTL_S.
+        if not is_retryable(panels):
             _data_cache.put(panels, now=now_ts)
 
-    data = {
-        "caller_role": role,
-        "source_repo": SOURCE_REPO,
-        "spot_enabled": SPOT_ENABLED == "true",
-    }
+    data = {"caller_role": role, "source_repo": SOURCE_REPO, **shared_fields()}
     data.update(panels)
     return respond(200, data)
+
+
+def shared_fields():
+    """The top-level fields every caller of both routes gets."""
+    return {
+        "spot_enabled": SPOT_ENABLED == "true",
+        "ranges": [
+            {
+                "key": key,
+                "window_s": spec["window_days"] * 86400,
+                "cells": spec["cells"],
+                "cell_s": spec["cell_s"],
+            }
+            for key, spec in RANGES.items()
+        ],
+    }
 
 
 class SeriesRequestError(Exception):
@@ -506,7 +518,7 @@ def series_response(headers, query):
     panel_data = _series_cache.get(cache_key, now=now_ts)
     if panel_data is None:
         panel_data = safe_section(f"series:{panel_name}", fn, end, [range_key])
-        if not is_error(panel_data):
+        if not is_retryable(panel_data):
             _series_cache.put(panel_data, cache_key, now=now_ts)
 
     return respond(
@@ -518,13 +530,22 @@ def series_response(headers, query):
 # --- data ---------------------------------------------------------------------
 
 
+# The payload carries a code, never exception text; the log carries the detail.
+UNAVAILABLE = "unavailable"
+TIMED_OUT = "timed out"
+
+
+def failure_detail(e):
+    return f"{type(e).__name__}: {e}"
+
+
 def safe_section(name, fn, *args):
     start = time.monotonic()
     try:
         return fn(*args)
     except Exception as e:  # one panel's AWS failure must not sink the page
-        print(json.dumps({"section_failed": name, "error": f"{type(e).__name__}: {e}"}))
-        return {"error": f"{type(e).__name__}: {e}"}
+        print(json.dumps({"section_failed": name, "error": failure_detail(e)}))
+        return {"error": UNAVAILABLE}
     finally:
         print(
             json.dumps(
@@ -537,7 +558,7 @@ def is_error(v):
     """True for a branch result shaped like safe_section's own failure output
     ({"error": ...}), which is also the shape a handful of panels return for
     their own soft failures (host()'s missing ASG, image()'s missing AMI, the
-    "timed out" marker below). Used to decide what is safe to cache.
+    "timed out" marker below). Used to decide what the public route replaces.
     """
     return isinstance(v, dict) and "error" in v
 
@@ -545,10 +566,19 @@ def is_error(v):
 APP_PREFIX = "app:"
 
 
-def is_degraded(panels):
-    """True when any panel, or any app section, came back as an error."""
-    return any(is_error(v) for v in panels.values()) or any(
-        is_error(v) for v in panels["app"].values()
+def is_retryable(value):
+    """True when value holds a failure code under `error` or `*_error`, at any
+    depth. Any other message there is a permanent condition.
+    """
+    if isinstance(value, list):
+        return any(is_retryable(v) for v in value)
+    if not isinstance(value, dict):
+        return False
+    return any(
+        (key == "error" or key.endswith("_error"))
+        and v in (UNAVAILABLE, TIMED_OUT)
+        or is_retryable(v)
+        for key, v in value.items()
     )
 
 
@@ -622,7 +652,7 @@ def collect_status(context):
             futures.values(), timeout=max(0.0, deadline - time.monotonic())
         )
         results = {
-            name: (future.result() if future in done else {"error": "timed out"})
+            name: (future.result() if future in done else {"error": TIMED_OUT})
             for name, future in futures.items()
         }
     finally:
@@ -680,23 +710,22 @@ def public_response(context):
             futures.values(), timeout=max(0.0, deadline - time.monotonic())
         )
         results = {
-            name: future.result() if future in done else {"error": "timed out"}
+            name: future.result() if future in done else {"error": TIMED_OUT}
             for name, future in futures.items()
         }
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
 
-    # A raw exception string is fine on the operator page (safe_section's
-    # normal contract) but not here: this response can sit in CloudFront for
-    # minutes and be read by anyone, so any AWS-supplied detail is replaced
-    # with a fixed, uninformative message before it is ever cached or sent.
+    # This response can sit in CloudFront for minutes and be read by anyone, so
+    # every failure, including a panel's own message, is replaced before it is
+    # cached or sent.
     payload = {
-        name: {"error": "unavailable"}
+        name: {"error": UNAVAILABLE}
         if is_error(results[name])
         else redact(results[name])
         for name, (_, redact) in sections.items()
     }
-    payload["spot_enabled"] = SPOT_ENABLED == "true"
+    payload.update(shared_fields())
 
     if any(is_error(v) for v in payload.values()):
         # Never cache a degraded response, in the warm cache or at
@@ -737,7 +766,7 @@ def public_sections(episode_log, spot_log):
         ),
         "changes": (
             functools.partial(changes, episode_log=episode_log),
-            lambda items: keep_fields("at", "kind", "creator", "outcome")(
+            lambda items: keep_fields("at", "kind", "creator", "outcome", "deliberate")(
                 [c for c in items if is_deliberate_change(c)]
             ),
         ),
@@ -997,7 +1026,7 @@ def episode_windows(days, now=None, episode_log=None):
     try:
         episodes = incidents(days, now, episode_log)
     except Exception as e:
-        print(json.dumps({"planned_windows_failed": f"{type(e).__name__}: {e}"}))
+        print(json.dumps({"planned_windows_failed": failure_detail(e)}))
         return []
     windows = []
     for ep in episodes:
@@ -1056,7 +1085,7 @@ def codedeploy_windows(days, now=None):
                     windows.append((d["createTime"], d["completeTime"]))
         return windows
     except Exception as e:
-        print(json.dumps({"codedeploy_windows_failed": f"{type(e).__name__}: {e}"}))
+        print(json.dumps({"codedeploy_windows_failed": failure_detail(e)}))
         return []
 
 
@@ -1431,9 +1460,10 @@ def incidents(days=INCIDENTS_LOOKBACK_DAYS, now=None, episode_log=None):
 
 def changes(days=INCIDENTS_LOOKBACK_DAYS, now=None, episode_log=None):
     """Deployments and instance refreshes recorded by the availability Lambda,
-    newest first, one per id, each with `down_s`: SiteUp downtime in seconds
-    measured over the change's [start - slack, at + slack] window, or None when
-    the window predates CloudWatch's 300 s retention or has no datapoints.
+    newest first, one per id, each with `deliberate` (is_deliberate_change())
+    and `down_s`: SiteUp downtime in seconds measured over the change's
+    [start - slack, at + slack] window, or None when the window predates
+    CloudWatch's 300 s retention or has no datapoints.
     Windowed on the record's own `at`; lines lacking `id` or `at` are skipped.
     """
     now = now or datetime.datetime.now(datetime.UTC)
@@ -1442,6 +1472,8 @@ def changes(days=INCIDENTS_LOOKBACK_DAYS, now=None, episode_log=None):
     records = episode_log.records(CHANGES_LOG_STREAM)
     complete = [(ts, c) for ts, c in records if c.get("id") and c.get("at")]
     recorded = [c for c in latest_per(complete, lambda c: c["id"]) if c["at"] >= cutoff]
+    for c in recorded:
+        c["deliberate"] = is_deliberate_change(c)
     attach_change_downtime(recorded, now)
     recorded.sort(key=lambda c: c["at"], reverse=True)
     return recorded
@@ -1734,7 +1766,7 @@ def target_image_ids():
         distinct = {tuple(sorted(spec.items())): spec for spec in specs}.values()
         ids = {template_image_id(spec) for spec in distinct}
     except Exception as e:
-        print(json.dumps({"launch_template_lookup_failed": f"{type(e).__name__}: {e}"}))
+        print(json.dumps({"launch_template_lookup_failed": failure_detail(e)}))
         return None
     if not ids or not all(i and i.startswith("ami-") for i in ids):
         return None
@@ -1790,7 +1822,7 @@ def describe_image(ami_id, architecture, img, targets, now):
             if source_images:
                 source_ami_description = source_images[0].get("Description")
         except Exception as e:
-            print(json.dumps({"source_ami_lookup_failed": f"{type(e).__name__}: {e}"}))
+            print(json.dumps({"source_ami_lookup_failed": failure_detail(e)}))
 
     return {
         "id": ami_id,
@@ -1877,7 +1909,8 @@ def deployment():
                 else None,
             }
     except Exception as e:  # ECR read is a bonus on top of the deployment info
-        result["ecr_error"] = f"{type(e).__name__}: {e}"
+        print(json.dumps({"ecr_lookup_failed": failure_detail(e)}))
+        result["ecr_error"] = UNAVAILABLE
 
     return result
 
@@ -1899,7 +1932,7 @@ def pipeline_commits():
             pipelineName=CODEPIPELINE_NAME, maxResults=100
         )["actionExecutionDetails"]
     except Exception as e:
-        print(json.dumps({"pipeline_commits_failed": f"{type(e).__name__}: {e}"}))
+        print(json.dumps({"pipeline_commits_failed": failure_detail(e)}))
         return {}
 
     by_execution = {}
@@ -2022,7 +2055,8 @@ def storage(root_volumes):
             )
         result["volumes"] = volumes
     except Exception as e:
-        result["volume_error"] = f"{type(e).__name__}: {e}"
+        print(json.dumps({"volume_lookup_failed": failure_detail(e)}))
+        result["volume_error"] = UNAVAILABLE
 
     if STORAGE_BUCKET_NAME:
         # Published once/day; look back 2 days so a just-missed publish still
@@ -2095,7 +2129,7 @@ def s3_bucket_metrics(start, end):
             count_values[0] if count_values else None,
         )
     except Exception as e:
-        print(json.dumps({"s3_metrics_failed": f"{type(e).__name__}: {e}"}))
+        print(json.dumps({"s3_metrics_failed": failure_detail(e)}))
         return None, None
 
 
@@ -2118,7 +2152,8 @@ def local_vault_summary():
     try:
         vault = backup_client.describe_backup_vault(BackupVaultName=BACKUP_VAULT_NAME)
     except Exception as e:
-        return {"vault_error": f"{type(e).__name__}: {e}"}
+        print(json.dumps({"backup_vault_failed": failure_detail(e)}))
+        return {"vault_error": UNAVAILABLE}
     return {
         "local": {
             "name": vault.get("BackupVaultName"),
@@ -2165,7 +2200,7 @@ def backup_job_tasks(now):
 
 def run_tasks(tasks):
     """Run every task concurrently; each name maps to (value, None) or
-    (None, error string), so one failure degrades only its own piece.
+    (None, UNAVAILABLE), so one failure degrades only its own piece.
     """
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(tasks)) as pool:
         futures = {name: pool.submit(fn) for name, fn in tasks.items()}
@@ -2174,7 +2209,8 @@ def run_tasks(tasks):
         try:
             outcomes[name] = (future.result(), None)
         except Exception as e:
-            outcomes[name] = (None, f"{type(e).__name__}: {e}")
+            print(json.dumps({"backup_task_failed": name, "error": failure_detail(e)}))
+            outcomes[name] = (None, UNAVAILABLE)
     return outcomes
 
 
@@ -2628,7 +2664,8 @@ def host_metrics(now=None, keys=None):
         try:
             result[key] = host_metric(key, keys, results_by_period, now)
         except Exception as e:
-            result[f"{key}_error"] = f"{type(e).__name__}: {e}"
+            print(json.dumps({"host_metric_failed": key, "error": failure_detail(e)}))
+            result[f"{key}_error"] = UNAVAILABLE
     return result
 
 

@@ -10,7 +10,7 @@ import { fmtDate, fmtDay, fmtDuration, fmtPct, fmtStamp } from '../../shared/for
 import { BarChart, type BarBucket, type BarSeries } from '../charts/BarChart';
 import { CAUSE_CLASSES } from '../causes';
 import { cellLabel, incidentCounts } from '../events';
-import { DEFAULT_RANGE, gridFor, RANGE_ORDER, type RangeKey } from '../ranges';
+import { DEFAULT_RANGE, gridFor, specOf, useRanges, type RangeKey } from '../ranges';
 import {
   episodesIn,
   hasSpotActivity,
@@ -35,7 +35,7 @@ import { WindowNav } from '../ui/WindowNav';
 
 /**
  * Incidents and the Spot reclaims subsection, on the page's own time grid
- * (ranges.ts's RANGE_CELLS). The payload holds a year, so the range and its
+ * (the payload's `ranges`). The payload holds a year, so the range and its
  * panned end are card-local, client-side state: no refetch. `operator` adds
  * the views that need instance details the public route withholds.
  */
@@ -118,8 +118,8 @@ function SplitBar({ split }: { split: RecoverySplit }) {
     <>
       <h4>Recovery split</h4>
       <div class="split-bar" role="img" aria-label={`${capacityText}, ${bootText}`}>
-        <div style={{ flex: capacity, background: 'var(--sp-chart-2)' }} />
-        <div style={{ flex: 1 - capacity, background: 'var(--sp-chart-2-tint)' }} />
+        <div style={{ flex: capacity }} />
+        <div style={{ flex: 1 - capacity }} />
       </div>
       <p class="note legend-groups">
         <LegendPair cls="c-chart2" label={capacityText} />
@@ -334,11 +334,12 @@ function IncidentsBody({
 }) {
   const [range, setRange] = useState<RangeKey>(DEFAULT_RANGE);
   const [end, setEnd] = useState<string | null>(null);
+  const ranges = useRanges();
   // Read on every render, not memoized: a page left open keeps its window.
   // eslint-disable-next-line react-hooks/purity
   const nowMs = Date.now();
 
-  const grid = gridFor(range, end === null ? nowMs : Date.parse(end));
+  const grid = gridFor(specOf(ranges, range), end === null ? nowMs : Date.parse(end));
   const data = spotData(d, interruptions);
   const episodes = episodesIn(data, grid);
   const s = incidentStats(episodes);
@@ -364,7 +365,7 @@ function IncidentsBody({
     <>
       <div class="range-scope" role="group" aria-label="Incident range">
         <RangeSelector
-          available={[...RANGE_ORDER]}
+          available={ranges.map((r) => r.key)}
           selected={range}
           onSelect={(v) => setRange(v as RangeKey)}
         />
@@ -398,14 +399,23 @@ function IncidentsBody({
           <IncidentTable episodes={episodes} />
         </>
       )}
-      {showSpot &&
-        (Array.isArray(interruptions) || interruptions === undefined ? (
-          <SpotSection data={data} window={grid} operator={operator} />
-        ) : (
-          <ErrNote message={interruptions.error} />
-        ))}
+      {showSpot && (Array.isArray(interruptions) || interruptions === undefined) && (
+        <SpotSection data={data} window={grid} operator={operator} />
+      )}
     </>
   );
+}
+
+// Outside the Spot section, which an empty or On-Demand year does not draw.
+function SpotError({
+  interruptions,
+  hideSpot,
+}: {
+  interruptions: Interruption[] | PanelError | undefined;
+  hideSpot?: boolean;
+}) {
+  if (hideSpot || !interruptions || !('error' in interruptions)) return null;
+  return <ErrNote label="Spot reclaims" message={interruptions.error} />;
 }
 
 export function Incidents({
@@ -422,37 +432,34 @@ export function Incidents({
   operator?: boolean;
 }) {
   if (!d) return null;
+  const spotError = <SpotError interruptions={interruptions} hideSpot={hideSpot} />;
   if ('error' in d) {
     return (
       <Card title="Incidents">
         <ErrNote message={d.error} />
+        {spotError}
       </Card>
     );
   }
-  if (!Array.isArray(d) || d.length === 0) {
-    return (
-      <Card title="Incidents">
-        <p class="note">
-          Outages long enough to raise the site-down alarm; shorter dips show on the Reliability
-          strip and in Changes.
-        </p>
-        <p class="note">No incidents in the last year.</p>
-      </Card>
-    );
-  }
+  const none = !Array.isArray(d) || d.length === 0;
   return (
     <Card title="Incidents">
       <p class="note">
         Outages long enough to raise the site-down alarm; shorter dips show on the Reliability strip
         and in Changes.
       </p>
-      <IncidentsBody
-        d={d}
-        interruptions={interruptions}
-        spotEnabled={spotEnabled}
-        hideSpot={hideSpot}
-        operator={operator}
-      />
+      {none ? (
+        <p class="note">No incidents in the last year.</p>
+      ) : (
+        <IncidentsBody
+          d={d}
+          interruptions={interruptions}
+          spotEnabled={spotEnabled}
+          hideSpot={hideSpot}
+          operator={operator}
+        />
+      )}
+      {spotError}
     </Card>
   );
 }

@@ -58,7 +58,7 @@ function imageBlock(img: Image | PanelError, repo: string | null, title: string 
     return (
       <div>
         {title && <h4>{title}</h4>}
-        <p class="note">{img.error}</p>
+        <ErrNote message={img.error} />
       </div>
     );
   }
@@ -123,7 +123,8 @@ export function Deployment({
   if (d && 'error' in d) {
     return (
       <Card title="Deployment">
-        <ErrNote message={d.error} />
+        <ErrNote label={image && 'Rollout'} message={d.error} />
+        {image && <div class="subgrid">{imageBlocks(image, repo, true)}</div>}
       </Card>
     );
   }
@@ -161,7 +162,7 @@ export function Deployment({
         {depBlock(sameDeployment ? 'Rollout · latest succeeded' : 'Rollout', d.latest, repo)}
         {!sameDeployment && depBlock('Rollout · latest succeeded', d.latest_succeeded, repo)}
       </div>
-      {!d.ecr_latest_image && d.ecr_error && <ErrNote message={d.ecr_error} />}
+      {d.ecr_error && <ErrNote label="Container image" message={d.ecr_error} />}
     </Card>
   );
 }

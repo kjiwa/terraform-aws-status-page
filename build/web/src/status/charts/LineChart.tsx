@@ -64,16 +64,7 @@ const HALO = {
   'paint-order': 'stroke',
 } as const;
 
-function buildSvg(
-  w: number,
-  h: number,
-  seriesArr: ChartSeries[],
-  opts: LineChartOpts,
-  activeIndex: number | null,
-) {
-  let count = 0;
-  for (const s of seriesArr) count = Math.max(count, s.values.length);
-
+function valueRange(seriesArr: ChartSeries[], opts: LineChartOpts): { min: number; max: number } {
   const allValues: number[] = [];
   for (const s of seriesArr) {
     for (const v of s.values) {
@@ -86,6 +77,26 @@ function buildSvg(
       ? opts.max
       : niceMax(Math.max(allValues.length ? Math.max(...allValues) : 1, 1));
   if (max <= min) max = min + 1; // degenerate flat series still gets a drawable range
+  return { min, max };
+}
+
+interface Plot {
+  w: number;
+  h: number;
+  padTop: number;
+  padBottom: number;
+  labelPx: number;
+  min: number;
+  max: number;
+  count: number;
+  y: (v: number) => number;
+}
+
+function plotGeometry(w: number, h: number, seriesArr: ChartSeries[], opts: LineChartOpts): Plot {
+  let count = 0;
+  for (const s of seriesArr) count = Math.max(count, s.values.length);
+
+  const { min, max } = valueRange(seriesArr, opts);
 
   // Read once per draw, not hardcoded: this is the only text on the page
   // that would otherwise ignore the user's own font-size preference.
@@ -98,8 +109,12 @@ function buildSvg(
     const frac = Math.max(0, Math.min(1, (v - min) / (max - min)));
     return padTop + plotH - frac * plotH;
   }
+  return { w, h, padTop, padBottom, labelPx, min, max, count, y };
+}
 
-  const children: ComponentChildren[] = [];
+function drawAxes(plot: Plot, opts: LineChartOpts) {
+  const { w, h, labelPx, min, max, y } = plot;
+  const lines: ComponentChildren[] = [];
   // Painted after the series so a halo can clear a line running through one.
   const labels: ComponentChildren[] = [];
 
@@ -108,7 +123,7 @@ function buildSvg(
   // gridline; the other two stay at the plain border color.
   [min, min + (max - min) / 2, max].forEach((tickV, idx) => {
     const ty = y(tickV);
-    children.push(
+    lines.push(
       <line
         key={`tick-line-${idx}`}
         x1={0}
@@ -169,102 +184,128 @@ function buildSvg(
       </text>,
     );
   }
+  return { lines, labels };
+}
 
-  seriesArr.forEach((s, si) => {
-    // A null value splits the line into a new polyline rather than
-    // interpolating across it or reading as zero -- see status.py's
-    // latency_cells() docstring for why a gap is signal, not missing data
-    // to smooth over.
-    let segment: [number, number][] = [];
-    let lastPoint: [number, number] | null = null;
-    let segIdx = 0;
-    function flushSegment(): void {
-      if (segment.length > 1) {
-        children.push(
-          <polyline
-            key={`poly-${si}-${segIdx++}`}
-            points={segment.map((p) => p[0].toFixed(2) + ',' + p[1].toFixed(2)).join(' ')}
-            fill="none"
-            stroke={`var(${s.colorVar})`}
-            stroke-width="1.75"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />,
-        );
-      }
-      segment = [];
-    }
-    for (let i = 0; i < s.values.length; i++) {
-      const v = s.values[i];
-      if (v === null || v === undefined) {
-        flushSegment();
-        continue;
-      }
-      // Half-cell offset (matches the reliability strip's own cell math) is
-      // what lets this chart share the strip's x-axis: the strip is
-      // `count` equal cells, and sample i lines up under the middle of
-      // strip cell i.
-      const pt: [number, number] = [((i + 0.5) / count) * w, y(v)];
-      segment.push(pt);
-      lastPoint = pt;
-    }
-    flushSegment();
-    // End-dot on the series' most recent actual value -- ringed in the
-    // card's own surface color so it stays legible where two series' lines
-    // cross.
-    if (lastPoint) {
-      children.push(
-        <circle
-          key={`dot-${si}`}
-          cx={lastPoint[0].toFixed(2)}
-          cy={lastPoint[1].toFixed(2)}
-          r="2.75"
-          fill={`var(${s.colorVar})`}
-          stroke="var(--sp-card)"
-          stroke-width="1.5"
+function drawSeries(plot: Plot, s: ChartSeries, si: number): ComponentChildren[] {
+  const { w, count, y } = plot;
+  const nodes: ComponentChildren[] = [];
+  // A null value splits the line into a new polyline rather than
+  // interpolating across it or reading as zero -- see status.py's
+  // latency_cells() docstring for why a gap is signal, not missing data
+  // to smooth over.
+  let segment: [number, number][] = [];
+  let lastPoint: [number, number] | null = null;
+  let segIdx = 0;
+  function flushSegment(): void {
+    if (segment.length > 1) {
+      nodes.push(
+        <polyline
+          key={`poly-${si}-${segIdx++}`}
+          points={segment.map((p) => p[0].toFixed(2) + ',' + p[1].toFixed(2)).join(' ')}
+          fill="none"
+          stroke={`var(${s.colorVar})`}
+          stroke-width="1.75"
+          stroke-linecap="round"
+          stroke-linejoin="round"
         />,
       );
     }
-  });
-
-  children.push(...labels);
-
-  // The scrub overlay's crosshair -- drawn last (so it paints over every
-  // series line, matching the end-dot's own on-top treatment above), only
-  // while a pointer/keyboard is actively inspecting a point. No transition
-  // on either element: appearing/disappearing instantly keeps
-  // prefers-reduced-motion a non-issue by construction rather than a second
-  // media query needing to cover this too.
-  if (activeIndex !== null && count > 0 && activeIndex >= 0 && activeIndex < count) {
-    const cx = ((activeIndex + 0.5) / count) * w;
-    children.push(
-      <line
-        key="inspect-crosshair"
-        x1={cx.toFixed(2)}
-        y1={padTop}
-        x2={cx.toFixed(2)}
-        y2={h - padBottom}
-        stroke="var(--sp-muted)"
-        stroke-width="1"
-        stroke-dasharray="2,2"
+    segment = [];
+  }
+  for (let i = 0; i < s.values.length; i++) {
+    const v = s.values[i];
+    if (v === null || v === undefined) {
+      flushSegment();
+      continue;
+    }
+    // Half-cell offset (matches the reliability strip's own cell math) is
+    // what lets this chart share the strip's x-axis: the strip is
+    // `count` equal cells, and sample i lines up under the middle of
+    // strip cell i.
+    const pt: [number, number] = [((i + 0.5) / count) * w, y(v)];
+    segment.push(pt);
+    lastPoint = pt;
+  }
+  flushSegment();
+  // End-dot on the series' most recent actual value -- ringed in the
+  // card's own surface color so it stays legible where two series' lines
+  // cross.
+  if (lastPoint) {
+    nodes.push(
+      <circle
+        key={`dot-${si}`}
+        cx={lastPoint[0].toFixed(2)}
+        cy={lastPoint[1].toFixed(2)}
+        r="2.75"
+        fill={`var(${s.colorVar})`}
+        stroke="var(--sp-card)"
+        stroke-width="1.5"
       />,
     );
-    seriesArr.forEach((s, si) => {
-      const v = s.values[activeIndex];
-      if (v === null || v === undefined) return;
-      children.push(
-        <circle
-          key={`inspect-dot-${si}`}
-          cx={cx.toFixed(2)}
-          cy={y(v).toFixed(2)}
-          r="3.5"
-          fill={`var(${s.colorVar})`}
-          stroke="var(--sp-card)"
-          stroke-width="1.5"
-        />,
-      );
-    });
   }
+  return nodes;
+}
+
+// The scrub overlay's crosshair -- drawn last (so it paints over every
+// series line, matching the end-dot's own on-top treatment), only
+// while a pointer/keyboard is actively inspecting a point. No transition
+// on either element: appearing/disappearing instantly keeps
+// prefers-reduced-motion a non-issue by construction rather than a second
+// media query needing to cover this too.
+function drawMarkers(
+  plot: Plot,
+  seriesArr: ChartSeries[],
+  activeIndex: number | null,
+): ComponentChildren[] {
+  const { w, h, padTop, padBottom, count, y } = plot;
+  if (activeIndex === null || count <= 0 || activeIndex < 0 || activeIndex >= count) return [];
+  const cx = ((activeIndex + 0.5) / count) * w;
+  const nodes: ComponentChildren[] = [
+    <line
+      key="inspect-crosshair"
+      x1={cx.toFixed(2)}
+      y1={padTop}
+      x2={cx.toFixed(2)}
+      y2={h - padBottom}
+      stroke="var(--sp-muted)"
+      stroke-width="1"
+      stroke-dasharray="2,2"
+    />,
+  ];
+  seriesArr.forEach((s, si) => {
+    const v = s.values[activeIndex];
+    if (v === null || v === undefined) return;
+    nodes.push(
+      <circle
+        key={`inspect-dot-${si}`}
+        cx={cx.toFixed(2)}
+        cy={y(v).toFixed(2)}
+        r="3.5"
+        fill={`var(${s.colorVar})`}
+        stroke="var(--sp-card)"
+        stroke-width="1.5"
+      />,
+    );
+  });
+  return nodes;
+}
+
+function buildSvg(
+  w: number,
+  h: number,
+  seriesArr: ChartSeries[],
+  opts: LineChartOpts,
+  activeIndex: number | null,
+) {
+  const plot = plotGeometry(w, h, seriesArr, opts);
+  const { lines, labels } = drawAxes(plot, opts);
+  const children: ComponentChildren[] = [
+    ...lines,
+    ...seriesArr.flatMap((s, si) => drawSeries(plot, s, si)),
+    ...labels,
+    ...drawMarkers(plot, seriesArr, activeIndex),
+  ];
 
   return (
     <svg

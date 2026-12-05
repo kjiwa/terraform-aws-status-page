@@ -1,14 +1,27 @@
+import { createContext } from 'preact';
+import { useContext } from 'preact/hooks';
+import type { GETStatusDataResponse, RangeKey } from '../generated/status-payload';
 import { fmtDate } from '../shared/format';
 
-/**
- * Shared by every panel with a range selector (Reliability, Host, Bedrock).
- * Render order for the tiles and the range-selector buttons; mirrors RANGES
- * in lambda/status.py so the two never drift, and lets the frontend stay
- * ignorant of which underlying CloudWatch query backs which range (that
- * bookkeeping is entirely server-side).
- */
-export const RANGE_ORDER = ['24h', '7d', '30d', '90d', '1y'] as const;
-export type RangeKey = (typeof RANGE_ORDER)[number];
+export type { RangeKey };
+
+/** Shared by every panel with a range selector; the payload lists them in render order. */
+export type RangeSpec = GETStatusDataResponse['ranges'][number];
+
+export const RangesContext = createContext<RangeSpec[] | undefined>(undefined);
+
+/** Throws on a payload without ranges, which the panel's boundary reports. */
+export function useRanges(): RangeSpec[] {
+  const ranges = useContext(RangesContext);
+  if (!ranges) throw new Error('the payload has no ranges');
+  return ranges;
+}
+
+export function specOf(ranges: RangeSpec[], key: RangeKey): RangeSpec {
+  const spec = ranges.find((r) => r.key === key);
+  if (!spec) throw new Error(`the payload has no "${key}" range`);
+  return spec;
+}
 
 /**
  * One opening window for every card: a per-panel default is really a claim
@@ -17,44 +30,15 @@ export type RangeKey = (typeof RANGE_ORDER)[number];
  */
 export const DEFAULT_RANGE: RangeKey = '30d';
 
-/** available: the range keys with data, in RANGE_ORDER's display order. */
-export function availableRanges(has: (key: RangeKey) => boolean): RangeKey[] {
-  return RANGE_ORDER.filter(has);
+/** available: the range keys with data, in the payload's display order. */
+export function availableRanges(ranges: RangeSpec[], has: (key: RangeKey) => boolean): RangeKey[] {
+  return ranges.map((r) => r.key).filter(has);
 }
 
 /** The default range if it has data, else the first available one. */
 export function defaultSelected(available: RangeKey[]): RangeKey | undefined {
   return available.includes(DEFAULT_RANGE) ? DEFAULT_RANGE : available[0];
 }
-
-/**
- * Each range key's own human window, in seconds -- CHART_RANGES' (period_s,
- * cells) in lambda/status.py always name a span that divides it exactly
- * (24h = 48*1800s, 7d = 168*3600s, 30d/90d/1y = n*86400s), so a cell's width
- * is this window divided by however many cells the payload actually shipped
- * for that key, not a second guess at the server's cadence. Exported for
- * WindowNav.tsx: a pan moves the window by exactly one of its own spans.
- */
-export const RANGE_SPAN_S: Record<RangeKey, number> = {
-  '24h': 24 * 3600,
-  '7d': 7 * 86400,
-  '30d': 30 * 86400,
-  '90d': 90 * 86400,
-  '1y': 365 * 86400,
-};
-
-/**
- * The page's own time grid for a range, one cell count and width per key
- * (mirrors the cells the Incidents card draws; independent of the
- * per-section series cadences in CHART_RANGES in lambda/status.py).
- */
-export const RANGE_CELLS: Record<RangeKey, { count: number; cellS: number }> = {
-  '24h': { count: 24, cellS: 3600 },
-  '7d': { count: 28, cellS: 6 * 3600 },
-  '30d': { count: 30, cellS: 86400 },
-  '90d': { count: 90, cellS: 86400 },
-  '1y': { count: 52, cellS: 7 * 86400 },
-};
 
 export interface TimeWindow {
   startMs: number;
@@ -67,9 +51,9 @@ export interface Grid extends TimeWindow {
 }
 
 /** `range`'s grid, its cells tiling back from `endMs`. */
-export function gridFor(range: RangeKey, endMs: number): Grid {
-  const { count, cellS } = RANGE_CELLS[range];
-  const cellMs = cellS * 1000;
+export function gridFor(range: RangeSpec, endMs: number): Grid {
+  const { cells: count, cell_s } = range;
+  const cellMs = cell_s * 1000;
   return { startMs: endMs - count * cellMs, endMs, count, cellMs };
 }
 
@@ -95,13 +79,13 @@ export function cellOf(grid: Grid, ms: number): number {
  * unpanned case, which keeps the original "X ago" phrasing unchanged.
  */
 export function relativeLabel(
-  range: RangeKey,
+  range: RangeSpec,
   index: number,
   count: number,
   pannedEnd?: string | null,
 ): string {
   if (count <= 0) return 'now';
-  const cellWidth = RANGE_SPAN_S[range] / count;
+  const cellWidth = range.window_s / count;
   const agoS = (count - 1 - index + 0.5) * cellWidth;
   const phrase = (base: string) =>
     pannedEnd ? `${base} before ${fmtDate(pannedEnd)}` : agoS < 60 ? base : `${base} ago`;
