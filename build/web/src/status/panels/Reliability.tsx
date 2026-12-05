@@ -338,8 +338,7 @@ function useReliabilityRange(d: ReliabilityData | PanelError | undefined) {
   // Panning replaces only the strip/latency-chart data for `selected` --
   // the five uptime tiles keep reading `ranges` (the live payload)
   // directly, unaffected by `r`.
-  const seriesR =
-    series.data && !('error' in series.data) && selected ? series.data.ranges[selected] : undefined;
+  const seriesR = selected ? series.data?.ranges[selected] : undefined;
   const r = seriesR ?? (selected ? ranges[selected] : undefined);
   return { specs, ranges, available, selected, setSelected, end, setEnd, series, r };
 }
@@ -410,7 +409,7 @@ export function Reliability({
         {canPan && selected && (
           <WindowNav range={selected} end={end} echoedEnd={series.end} onChange={setEnd} />
         )}
-        {series.error && <ErrNote message={series.error} />}
+        {series.error && <ErrNote message={series.error} onRetry={series.retry} />}
         <div class={series.loading ? 'panning' : undefined} aria-busy={series.loading || undefined}>
           <Strip r={r} good={good} warn={warn} inspector={stripInspector} episodes={episodes} />
           {r && (

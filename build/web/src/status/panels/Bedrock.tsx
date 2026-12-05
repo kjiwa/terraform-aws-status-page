@@ -150,9 +150,8 @@ function TokenRanges({ chart, canPan }: { chart: TokenChart; canPan?: boolean })
   // move with it too. That's still "replacing only the series array inside
   // the selected range," per the parent plan: unlike Host's `current` gauge,
   // these sums have no separate live counterpart to preserve.
-  const seriesA = series.data && !('error' in series.data) ? series.data : undefined;
   const r =
-    (selected && seriesA?.token_ranges[selected]) ?? (selected ? ranges[selected] : undefined);
+    (selected && series.data?.token_ranges[selected]) ?? (selected ? ranges[selected] : undefined);
   return (
     <>
       <RangeSelector
@@ -163,7 +162,7 @@ function TokenRanges({ chart, canPan }: { chart: TokenChart; canPan?: boolean })
       {canPan && selected && (
         <WindowNav range={selected} end={end} echoedEnd={series.end} onChange={setEnd} />
       )}
-      {series.error && <ErrNote message={series.error} />}
+      {series.error && <ErrNote message={series.error} onRetry={series.retry} />}
       {/* Chart, key and totals share one wrapper -- not two -- so
           `.chart-key + .stat-row` (see status.css) actually
           matches. */}

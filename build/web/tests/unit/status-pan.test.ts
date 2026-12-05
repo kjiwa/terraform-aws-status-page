@@ -11,7 +11,7 @@
 import { describe, expect, it } from 'vitest';
 import { fmtDate } from '../../src/shared/format.ts';
 import { mountStatus, waitUntil } from '../support/mount.ts';
-import { payloadFor } from '../support/payload.ts';
+import { payloadFor, seriesFor } from '../support/payload.ts';
 import { ALL_TOGGLES_ON } from '../support/shell.ts';
 import seriesReliabilityFixture from '../fixtures/series/status-series-reliability.json' with { type: 'json' };
 import seriesDegradedFixture from '../fixtures/series/status-series-degraded.json' with { type: 'json' };
@@ -170,9 +170,7 @@ describe('status-pan', () => {
     const legendBefore = card.querySelector('.chart-key')?.textContent;
     const nav = windowNavOf(card);
     buttonNamed(nav, '◀').click();
-    await waitUntil(
-      () => labelOf(nav) !== 'Live' || card.querySelector('.range-scope .err') !== null,
-    );
+    await waitUntil(() => card.querySelector('.err') !== null);
 
     // The pan itself errors (any degraded {"error": ...} response does --
     // this reuses the checked-in degraded fixture rather than a second
@@ -180,4 +178,43 @@ describe('status-pan', () => {
     // assertion holds independent of whether the pan succeeds or fails.
     expect(card.querySelector('.chart-key')?.textContent).toBe(legendBefore);
   });
+
+  it.each([
+    ['Reliability', 'reliability'],
+    ['Host', 'host_metrics'],
+    ['Storage', 'host_metrics'],
+    ['Bedrock', 'bedrock'],
+  ])(
+    '%s reports a series that answers 200 with an error code, and Retry refetches it alone',
+    async (title, panel) => {
+      const end = seriesReliabilityFixture.end;
+      const mounted = mountStatus({
+        toggles: ALL_TOGGLES_ON,
+        tokens: { access: 'test-access-token' },
+        routes: {
+          data: [{ status: 200, body: payloadFor(ALL_TOGGLES_ON) }],
+          series: [
+            { status: 200, body: seriesDegradedFixture },
+            { status: 200, body: seriesFor(ALL_TOGGLES_ON, panel, '24h', end) },
+          ],
+        },
+      });
+      await mounted.settled();
+
+      const card = cardTitled(mounted.document, title);
+      const nav = windowNavOf(card);
+      buttonNamed(nav, '◀').click();
+      await waitUntil(() => card.querySelector('.err') !== null);
+      expect(card.querySelector('.err')?.textContent).toBe("Couldn't load. Retry");
+
+      buttonNamed(card.querySelector('.err'), 'Retry').click();
+      await waitUntil(() => labelOf(nav) === fmtDate(end));
+
+      expect(card.querySelector('.err')).toBeNull();
+      const urls = mounted.fetchCalls.map((c) => c.url);
+      expect(urls.filter((u) => u.startsWith('/status/series'))).toHaveLength(2);
+      expect(urls.filter((u) => u.startsWith('/status/data'))).toHaveLength(1);
+      expect(mounted.pageErrors).toEqual([]);
+    },
+  );
 });

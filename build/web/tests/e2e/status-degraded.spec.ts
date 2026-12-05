@@ -6,6 +6,7 @@
  * replacing the page.
  */
 import type { Backups } from '../../src/generated/status-payload.d.ts';
+import seriesDegraded from '../fixtures/series/status-series-degraded.json' with { type: 'json' };
 import { degradedPayload, payloadFor } from '../support/payload.ts';
 import { ALL_TOGGLES_ON } from '../support/shell.ts';
 import { expect, test } from './fixtures.ts';
@@ -121,6 +122,52 @@ test('an unavailable backup vault and machine image get the same sentence', asyn
     const card = page.locator('.card', { has: page.locator('h3', { hasText: title }) });
     await expect(card.locator('.err')).toHaveText("Couldn't load. Retry");
   }
+});
+
+// Reliability redraws its whole card when it recovers; Incidents keeps its own.
+for (const [panel, title] of [
+  ['incidents', 'Incidents'],
+  ['reliability', 'Reliability'],
+] as const) {
+  test(`a ${title} Retry that removes its button focuses that card's heading`, async ({
+    page,
+    startStatus,
+  }) => {
+    const baseURL = await startStatus({
+      server: {
+        toggles: ALL_TOGGLES_ON,
+        firstDataOverride: { status: 200, body: degradedPayload([panel], 'timed out') },
+      },
+      tokens: { access: 'e2e-access-token' },
+    });
+    await page.goto(`${baseURL}/status`);
+
+    const card = page.locator('.card', { has: page.locator('h3', { hasText: title }) });
+    await card.getByRole('button', { name: 'Retry' }).click();
+
+    await expect(card.locator('.err')).toHaveCount(0);
+    await expect(card.locator('h3')).toBeFocused();
+  });
+}
+
+test("a series Retry that removes its button focuses that card's heading", async ({
+  page,
+  startStatus,
+}) => {
+  const baseURL = await startStatus({
+    server: {
+      toggles: ALL_TOGGLES_ON,
+      seriesOverride: { status: 200, body: seriesDegraded },
+    },
+    tokens: { access: 'e2e-access-token' },
+  });
+  await page.goto(`${baseURL}/status`);
+
+  const card = page.locator('.card', { has: page.locator('h3', { hasText: /^Host$/ }) });
+  await card.getByRole('button', { name: 'Earlier window' }).click();
+  await card.getByRole('button', { name: 'Retry' }).click();
+
+  await expect(card.locator('h3')).toBeFocused();
 });
 
 test('a first load ends with the page heading focused', async ({ page, startStatus }) => {

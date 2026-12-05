@@ -325,10 +325,9 @@ function DiskPlot({ m, chart }: { m: HostMetrics; chart: DiskChart }) {
   // Panning replaces only these two arrays -- the Used rows above and
   // every other Storage field keep reading the live `m`/`d` props, per the
   // parent plan's "Panel wiring" rule.
-  const seriesM = series.data && !('error' in series.data) ? series.data : undefined;
   // used and total must come from the same payload -- pairing a panned used
   // array with the live totals divides across two different windows.
-  const arrays = diskArrays(seriesM ?? m, key);
+  const arrays = diskArrays(series.data ?? m, key);
   const chartSeries = diskChartSeries(m, arrays);
   if (!key || chartSeries.length === 0) return null;
   const rangeCount = Math.max(arrays.dataPct?.length ?? 0, arrays.rootPct?.length ?? 0);
@@ -389,7 +388,7 @@ function DiskUsedChart({
       {canPan && selected && (
         <WindowNav range={selected} end={end} echoedEnd={series.end} onChange={setEnd} />
       )}
-      {series.error && <ErrNote message={series.error} />}
+      {series.error && <ErrNote message={series.error} onRetry={series.retry} />}
       <div class={series.loading ? 'panning' : undefined} aria-busy={series.loading || undefined}>
         <DiskPlot m={m} chart={chart} />
       </div>

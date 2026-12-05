@@ -309,6 +309,7 @@ button.btn {
   border-color: var(--sp-secondary);
 }
 #title:focus-visible,
+.card > h3:focus-visible,
 .toggle-group button:focus-visible,
 details > summary:focus-visible,
 a:focus-visible,

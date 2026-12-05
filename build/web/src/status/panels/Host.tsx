@@ -83,7 +83,7 @@ interface HostArrays {
 function hostArrays(m: HostMetrics, chart: HostChart): HostArrays {
   const { selected: key, series } = chart;
   if (!key) return {};
-  const seriesM = series.data && !('error' in series.data) ? series.data : undefined;
+  const seriesM = series.data;
   return {
     cpu: seriesM?.cpu_percent?.ranges[key] ?? m.cpu_percent?.ranges[key],
     mem: seriesM?.mem_used_percent?.ranges[key] ?? m.mem_used_percent?.ranges[key],
@@ -177,7 +177,7 @@ function CpuMemory({ m, chart, canPan }: { m: HostMetrics; chart: HostChart; can
       {canPan && selected && (
         <WindowNav range={selected} end={end} echoedEnd={series.end} onChange={setEnd} />
       )}
-      {series.error && <ErrNote message={series.error} />}
+      {series.error && <ErrNote message={series.error} onRetry={series.retry} />}
       {/* host_metrics carries no timestamps -- relative labels are
           the honest axis here, not clock times synthesized from a
           bucket count that duplicates a server-side contract. */}
