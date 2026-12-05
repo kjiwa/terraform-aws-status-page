@@ -566,7 +566,9 @@ table.tbl td.wrap {
    even instead of doubling up with that container's own leading space. */
 .legend-pair {
   display: inline-block;
-  white-space: nowrap;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .nowrap {
   white-space: nowrap;
@@ -598,8 +600,8 @@ span.nowrap {
 }
 .legend-group {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--sp-space-3);
-  white-space: nowrap;
   min-width: 0;
 }
 .subgrid {

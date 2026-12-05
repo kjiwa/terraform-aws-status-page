@@ -171,7 +171,7 @@ test('every cost bar row child stays within its track at 320px', async ({ page, 
 });
 
 // Fonts differ between platforms; added letter spacing stands in for the widest.
-for (const spacing of ['normal', '1.5px']) {
+for (const spacing of ['normal', '3px']) {
   test(`no element is wider than its box at 320px, letter spacing ${spacing}`, async ({
     page,
     startStatus,
