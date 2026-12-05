@@ -1,5 +1,6 @@
 import { createContext, type ComponentChildren } from 'preact';
 import { useContext, useLayoutEffect, useRef } from 'preact/hooks';
+import type { SeriesState } from '../series';
 
 /** The page's data fetch, offered to any panel that reports a section it could not load. */
 export const RetryContext = createContext<(() => void) | null>(null);
@@ -54,16 +55,34 @@ function focusHeading(card: Element | undefined): void {
   heading.focus({ preventScroll: true });
 }
 
-/** `onRetry` replaces the page refetch for a note that reports a narrower fetch. */
+/** With `onRetry`, any message offers it; without, only a payload code offers the page's. */
 export function ErrNote({ message, onRetry }: { message: string; onRetry?: () => void }) {
   const pageRetry = useContext(RetryContext);
-  const retry = onRetry ?? pageRetry;
   const sentence = SENTENCES.get(message);
-  if (!sentence || !retry) return <p class="err">{message}</p>;
+  const retry = onRetry ?? (sentence ? pageRetry : null);
+  if (!retry) return <p class="err">{message}</p>;
   return (
     <p class="err">
-      {`${sentence} `}
+      {`${sentence ?? message} `}
       <RetryButton onClick={retry} />
     </p>
+  );
+}
+
+/** A panned window's failures: the fetch's own, then each metric the panel draws. */
+export function SeriesNotes({
+  series,
+  metricErrors = [],
+}: {
+  series: SeriesState<unknown>;
+  metricErrors?: (string | undefined)[];
+}) {
+  const messages = new Set([series.error, ...metricErrors].filter((m) => typeof m === 'string'));
+  return (
+    <>
+      {Array.from(messages, (message) => (
+        <ErrNote key={message} message={message} onRetry={series.retry} />
+      ))}
+    </>
   );
 }

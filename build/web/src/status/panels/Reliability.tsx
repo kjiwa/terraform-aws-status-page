@@ -18,7 +18,7 @@ import {
   type RangeSpec,
 } from '../ranges';
 import { useSeries } from '../series';
-import { Card, ErrNote } from '../ui/Card';
+import { Card, ErrNote, SeriesNotes } from '../ui/Card';
 import { Inspector } from '../ui/Inspector';
 import { LegendPair } from '../ui/LegendPair';
 import { RangeSelector } from '../ui/RangeSelector';
@@ -409,7 +409,7 @@ export function Reliability({
         {canPan && selected && (
           <WindowNav range={selected} end={end} echoedEnd={series.end} onChange={setEnd} />
         )}
-        {series.error && <ErrNote message={series.error} onRetry={series.retry} />}
+        <SeriesNotes series={series} />
         <div class={series.loading ? 'panning' : undefined} aria-busy={series.loading || undefined}>
           <Strip r={r} good={good} warn={warn} inspector={stripInspector} episodes={episodes} />
           {r && (

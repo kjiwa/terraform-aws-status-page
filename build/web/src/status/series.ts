@@ -21,7 +21,7 @@ export interface SeriesState<T> {
   retry: () => void;
 }
 
-type Fetched<T> = Omit<SeriesState<T>, 'retry'>;
+type Fetched<T> = Omit<SeriesState<T>, 'retry'> & { range?: RangeKey };
 
 const RESTING: Fetched<never> = { data: null, end: null, loading: false, error: null };
 
@@ -87,7 +87,7 @@ export function useSeries<T>(
           setState((prev) => ({ ...prev, loading: false, error }));
           return;
         }
-        setState({ data: body.data as T, end: body.end, loading: false, error: null });
+        setState({ data: body.data as T, end: body.end, range, loading: false, error: null });
       })
       .catch(() => {
         if (!cancelled) setState((prev) => ({ ...prev, loading: false, error: 'network error' }));
@@ -98,5 +98,13 @@ export function useSeries<T>(
     };
   }, [panel, range, end, attempt]);
 
-  return { ...state, retry: () => setAttempt((n) => n + 1) };
+  // Another range's data is not this window: it goes, and its end with it.
+  const current = state.range === range;
+  return {
+    data: current ? state.data : null,
+    end: current ? state.end : null,
+    loading: state.loading,
+    error: state.error,
+    retry: () => setAttempt((n) => n + 1),
+  };
 }

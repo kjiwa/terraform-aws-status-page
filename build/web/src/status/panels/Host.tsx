@@ -16,7 +16,7 @@ import {
   type RangeKey,
 } from '../ranges';
 import { useSeries } from '../series';
-import { Card, ErrNote } from '../ui/Card';
+import { Card, ErrNote, SeriesNotes } from '../ui/Card';
 import { Identifiers } from '../ui/Identifiers';
 import { Inspector } from '../ui/Inspector';
 import { Kv, type KvValue } from '../ui/Kv';
@@ -77,16 +77,17 @@ interface HostArrays {
   mem?: (number | null)[];
 }
 
-// Panning replaces only these two arrays -- current (see hostKeyItems) and
+// Panning replaces only these two arrays, with no live stand-in for one the
+// panned window lacks -- current (see hostKeyItems) and
 // every other Host field keep reading the live `m`/`d` props, per the parent
 // plan's "Panel wiring" rule.
 function hostArrays(m: HostMetrics, chart: HostChart): HostArrays {
   const { selected: key, series } = chart;
   if (!key) return {};
-  const seriesM = series.data;
+  const shown = series.data ?? m;
   return {
-    cpu: seriesM?.cpu_percent?.ranges[key] ?? m.cpu_percent?.ranges[key],
-    mem: seriesM?.mem_used_percent?.ranges[key] ?? m.mem_used_percent?.ranges[key],
+    cpu: shown.cpu_percent?.ranges[key],
+    mem: shown.mem_used_percent?.ranges[key],
   };
 }
 
@@ -177,7 +178,10 @@ function CpuMemory({ m, chart, canPan }: { m: HostMetrics; chart: HostChart; can
       {canPan && selected && (
         <WindowNav range={selected} end={end} echoedEnd={series.end} onChange={setEnd} />
       )}
-      {series.error && <ErrNote message={series.error} onRetry={series.retry} />}
+      <SeriesNotes
+        series={series}
+        metricErrors={[series.data?.cpu_percent_error, series.data?.mem_used_percent_error]}
+      />
       {/* host_metrics carries no timestamps -- relative labels are
           the honest axis here, not clock times synthesized from a
           bucket count that duplicates a server-side contract. */}

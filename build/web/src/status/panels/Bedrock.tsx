@@ -18,7 +18,7 @@ import {
   type RangeKey,
 } from '../ranges';
 import { useSeries } from '../series';
-import { Card, ErrNote } from '../ui/Card';
+import { Card, ErrNote, SeriesNotes } from '../ui/Card';
 import { Inspector } from '../ui/Inspector';
 import { Kv } from '../ui/Kv';
 import { LegendPair } from '../ui/LegendPair';
@@ -162,7 +162,7 @@ function TokenRanges({ chart, canPan }: { chart: TokenChart; canPan?: boolean })
       {canPan && selected && (
         <WindowNav range={selected} end={end} echoedEnd={series.end} onChange={setEnd} />
       )}
-      {series.error && <ErrNote message={series.error} onRetry={series.retry} />}
+      <SeriesNotes series={series} />
       {/* Chart, key and totals share one wrapper -- not two -- so
           `.chart-key + .stat-row` (see status.css) actually
           matches. */}

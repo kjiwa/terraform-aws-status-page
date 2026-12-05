@@ -22,7 +22,7 @@ import {
 } from '../ranges';
 import { useSeries } from '../series';
 import { Bar } from '../ui/Bar';
-import { Card, ErrNote } from '../ui/Card';
+import { Card, ErrNote, SeriesNotes } from '../ui/Card';
 import { Identifiers } from '../ui/Identifiers';
 import { Inspector } from '../ui/Inspector';
 import { Kv, type KvValue } from '../ui/Kv';
@@ -388,7 +388,15 @@ function DiskUsedChart({
       {canPan && selected && (
         <WindowNav range={selected} end={end} echoedEnd={series.end} onChange={setEnd} />
       )}
-      {series.error && <ErrNote message={series.error} onRetry={series.retry} />}
+      <SeriesNotes
+        series={series}
+        metricErrors={[
+          series.data?.disk_used_bytes_data_error,
+          series.data?.disk_total_bytes_data_error,
+          series.data?.disk_used_bytes_root_error,
+          series.data?.disk_total_bytes_root_error,
+        ]}
+      />
       <div class={series.loading ? 'panning' : undefined} aria-busy={series.loading || undefined}>
         <DiskPlot m={m} chart={chart} />
       </div>
