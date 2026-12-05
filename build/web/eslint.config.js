@@ -23,6 +23,7 @@ export default tseslint.config(
       },
     },
     rules: {
+      complexity: 'error',
       // Matches tsconfig's own noUnusedParameters, which already exempts a
       // leading underscore -- without this, eslint's rule and tsc's own
       // check disagree on the one intentionally-unused-parameter

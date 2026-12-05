@@ -73,7 +73,7 @@ async function loadState(): Promise<AppState> {
   }
 }
 
-export function App() {
+function usePageState(): [AppState, () => void] {
   const [state, setState] = useState<AppState>({ phase: 'loading' });
 
   useEffect(() => {
@@ -95,17 +95,23 @@ export function App() {
       ),
     );
 
-  // Owns skeleton removal: the moment state transitions out of "loading",
-  // remove #skeleton via a plain DOM call -- #skeleton is a dedicated sibling,
-  // plainly removed, never touched by Preact's render().
-  useEffect(() => {
-    if (state.phase === 'loading') return;
-    document.getElementById('skeleton')?.remove();
-  }, [state.phase]);
+  return [state, retry];
+}
 
-  // #who is a sibling of #panels too (inside <header>), so it's set the
-  // same imperative way. "loading" and "gate" (no public data) leave it
-  // untouched, so it stays the empty string the static shell ships.
+// Owns skeleton removal: the moment state transitions out of "loading",
+// remove #skeleton via a plain DOM call -- #skeleton is a dedicated sibling,
+// plainly removed, never touched by Preact's render().
+function useSkeletonRemoval(phase: AppState['phase']): void {
+  useEffect(() => {
+    if (phase === 'loading') return;
+    document.getElementById('skeleton')?.remove();
+  }, [phase]);
+}
+
+// #who is a sibling of #panels too (inside <header>), so it's set the
+// same imperative way. "loading" and "gate" (no public data) leave it
+// untouched, so it stays the empty string the static shell ships.
+function useWhoLine(state: AppState): void {
   useEffect(() => {
     const whoEl = document.getElementById('who');
     if (!whoEl) return;
@@ -116,13 +122,15 @@ export function App() {
       whoEl.textContent = 'Public reliability snapshot';
     }
   }, [state]);
+}
 
-  // #gate is a third sibling. Gate is one-shot in the original too: once
-  // shown, "hidden" is never restored, and no other phase calls this --
-  // so a second, independent render() call (plain 'preact', not a
-  // preact/compat portal -- measured ~2.85 KB gzipped heavier for a
-  // feature this doesn't need) is exactly as correct as a portal here and
-  // costs nothing extra in the bundle.
+// #gate is a third sibling. Gate is one-shot in the original too: once
+// shown, "hidden" is never restored, and no other phase calls this --
+// so a second, independent render() call (plain 'preact', not a
+// preact/compat portal -- measured ~2.85 KB gzipped heavier for a
+// feature this doesn't need) is exactly as correct as a portal here and
+// costs nothing extra in the bundle.
+function useGate(state: AppState): void {
   useEffect(() => {
     if (state.phase !== 'public' && state.phase !== 'gate') return;
     const gateEl = document.getElementById('gate');
@@ -130,43 +138,46 @@ export function App() {
     render(<Gate kind={state.gate.kind} extra={state.gate.extra} />, gateEl);
     gateEl.classList.remove('hidden');
   }, [state]);
+}
 
-  if (state.phase === 'loading' || state.phase === 'gate') return null;
-
+// A disabled panel is passed as undefined, which every panel renders as nothing.
+function panelToggles() {
   const disabled = config().disabledPanels;
   const on = (name: string) => !disabled.includes(name);
-  // A disabled panel is passed as undefined, which every panel renders as nothing.
   const pick = <T,>(name: string, value: T | undefined): T | undefined =>
     on(name) ? value : undefined;
+  return { on, pick };
+}
 
-  if (state.phase === 'public') {
-    const { data } = state;
-    // Deliberately no section heading: a single group needs none.
-    return (
-      <RetryContext.Provider value={retry}>
-        <PanelBoundary resetKey={data} title="Reliability">
-          <Reliability d={pick('reliability', data.reliability)} episodes={data.incidents} />
-        </PanelBoundary>
-        <PanelBoundary resetKey={data} title="Incidents">
-          <Incidents
-            d={pick('incidents', data.incidents)}
-            interruptions={pick('interruptions', data.interruptions)}
-            spotEnabled={data.spot_enabled}
-            hideSpot={!on('interruptions')}
-          />
-        </PanelBoundary>
-        <PanelBoundary resetKey={data} title="Changes">
-          <Changes d={pick('changes', data.changes)} />
-        </PanelBoundary>
-      </RetryContext.Provider>
-    );
-  }
+function PublicPanels({ data }: { data: PublicData }) {
+  const { on, pick } = panelToggles();
+  // Deliberately no section heading: a single group needs none.
+  return (
+    <>
+      <PanelBoundary resetKey={data} title="Reliability">
+        <Reliability d={pick('reliability', data.reliability)} episodes={data.incidents} />
+      </PanelBoundary>
+      <PanelBoundary resetKey={data} title="Incidents">
+        <Incidents
+          d={pick('incidents', data.incidents)}
+          interruptions={pick('interruptions', data.interruptions)}
+          spotEnabled={data.spot_enabled}
+          hideSpot={!on('interruptions')}
+        />
+      </PanelBoundary>
+      <PanelBoundary resetKey={data} title="Changes">
+        <Changes d={pick('changes', data.changes)} />
+      </PanelBoundary>
+    </>
+  );
+}
 
-  // Section order tells the page's story top to bottom: what visitors get
-  // (Service), how it ships (Delivery), what it holds (Data), what it runs
-  // on (Runtime), what it costs (Spend), then the app's own sections. A
-  // heading renders only when at least one panel under it does.
-  const { data } = state;
+// Section order tells the page's story top to bottom: what visitors get
+// (Service), how it ships (Delivery), what it holds (Data), what it runs
+// on (Runtime), what it costs (Spend), then the app's own sections. A
+// heading renders only when at least one panel under it does.
+function OperatorPanels({ data }: { data: GETStatusDataResponse }) {
+  const { on, pick } = panelToggles();
   const deployment = pick('deployment', data.deployment);
   const image = pick('image', data.image);
   const backups = pick('backups', data.backups);
@@ -179,7 +190,7 @@ export function App() {
   const showData = !!backups || on('storage');
   const showRuntime = on('host') || !!bedrock;
   return (
-    <RetryContext.Provider value={retry}>
+    <>
       {showService && <Section title="Service" />}
       <PanelBoundary resetKey={data} title="Reliability">
         <Reliability d={pick('reliability', data.reliability)} episodes={data.incidents} canPan />
@@ -241,6 +252,25 @@ export function App() {
           <Facts d={section} name={name} />
         </PanelBoundary>
       ))}
+    </>
+  );
+}
+
+export function App() {
+  const [state, retry] = usePageState();
+  useSkeletonRemoval(state.phase);
+  useWhoLine(state);
+  useGate(state);
+
+  if (state.phase === 'loading' || state.phase === 'gate') return null;
+
+  return (
+    <RetryContext.Provider value={retry}>
+      {state.phase === 'public' ? (
+        <PublicPanels data={state.data} />
+      ) : (
+        <OperatorPanels data={state.data} />
+      )}
     </RetryContext.Provider>
   );
 }

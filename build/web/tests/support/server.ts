@@ -49,6 +49,12 @@ export interface RunningServer {
   close(): Promise<void>;
 }
 
+interface Exchange {
+  req: IncomingMessage;
+  res: ServerResponse;
+  url: URL;
+}
+
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
   const json = JSON.stringify(body);
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -83,90 +89,94 @@ export function startStatusServer(opts: ServerOptions): Promise<RunningServer> {
   let firstDataPending = opts.firstDataOverride;
   const shell = shellHtml();
 
+  function serveShell({ res }: Exchange): void {
+    sendHtml(res, 200, shell);
+  }
+
+  function serveConfig({ res }: Exchange): void {
+    sendJs(res, 200, configJs(opts.config));
+  }
+
+  function serveData({ req, res }: Exchange): void {
+    if (firstDataPending) {
+      const { status, body } = firstDataPending;
+      firstDataPending = undefined;
+      sendJson(res, status, body);
+      return;
+    }
+    if (opts.dataOverride) {
+      sendJson(res, opts.dataOverride.status, opts.dataOverride.body);
+      return;
+    }
+    const token = req.headers[AUTH_HEADER.toLowerCase()];
+    if (!token) {
+      sendJson(res, 401, { error: 'unauthorized' });
+      return;
+    }
+    // payloadFor() already carries caller_role from the fixture; this
+    // server has no real auth to derive a role from.
+    sendJson(res, 200, payloadFor(opts.toggles));
+  }
+
+  function serveSeries({ req, res, url }: Exchange): void {
+    if (opts.seriesOverride) {
+      sendJson(res, opts.seriesOverride.status, opts.seriesOverride.body);
+      return;
+    }
+    const token = req.headers[AUTH_HEADER.toLowerCase()];
+    if (!token) {
+      sendJson(res, 401, { error: 'unauthorized' });
+      return;
+    }
+    const panel = url.searchParams.get('panel');
+    const range = url.searchParams.get('range');
+    const end = url.searchParams.get('end');
+    if (!panel || !range || !end) {
+      sendJson(res, 400, { error: 'panel, range, and end are required' });
+      return;
+    }
+    sendJson(res, 200, seriesFor(opts.toggles, panel, range as RangeKey, end));
+  }
+
+  function servePublic({ res }: Exchange): void {
+    if (opts.publicOverride) {
+      sendJson(res, opts.publicOverride.status, opts.publicOverride.body);
+      return;
+    }
+    if (!opts.toggles.public_reliability) {
+      sendAppOriginFallback(res);
+      return;
+    }
+    sendJson(res, 200, publicPayload());
+  }
+
+  function serveRefresh({ req, res }: Exchange): void {
+    if (opts.refreshOverride) {
+      sendJson(res, opts.refreshOverride.status, opts.refreshOverride.body);
+      return;
+    }
+    if (!req.headers.authorization) {
+      sendJson(res, 401, { error: 'unauthorized' });
+      return;
+    }
+    sendJson(res, 200, { access_token: 'refreshed-access-token' });
+  }
+
+  const routes = new Map<string, (exchange: Exchange) => void>([
+    [`GET ${PATH_PREFIX}`, serveShell],
+    [`GET ${PATH_PREFIX}/`, serveShell],
+    [`GET ${PATH_PREFIX}/config.js`, serveConfig],
+    [`GET ${PATH_PREFIX}/data`, serveData],
+    [`GET ${PATH_PREFIX}/series`, serveSeries],
+    [`GET ${PATH_PREFIX}/public`, servePublic],
+    [`POST ${REFRESH_PATH}`, serveRefresh],
+  ]);
+
   function handle(req: IncomingMessage, res: ServerResponse): void {
     const url = new URL(req.url ?? '/', 'http://localhost');
-    const path = url.pathname;
-
-    if (req.method === 'GET' && (path === PATH_PREFIX || path === `${PATH_PREFIX}/`)) {
-      sendHtml(res, 200, shell);
-      return;
-    }
-
-    if (req.method === 'GET' && path === `${PATH_PREFIX}/config.js`) {
-      sendJs(res, 200, configJs(opts.config));
-      return;
-    }
-
-    if (req.method === 'GET' && path === `${PATH_PREFIX}/data`) {
-      if (firstDataPending) {
-        const { status, body } = firstDataPending;
-        firstDataPending = undefined;
-        sendJson(res, status, body);
-        return;
-      }
-      if (opts.dataOverride) {
-        sendJson(res, opts.dataOverride.status, opts.dataOverride.body);
-        return;
-      }
-      const token = req.headers[AUTH_HEADER.toLowerCase()];
-      if (!token) {
-        sendJson(res, 401, { error: 'unauthorized' });
-        return;
-      }
-      // payloadFor() already carries caller_role from the fixture; this
-      // server has no real auth to derive a role from.
-      sendJson(res, 200, payloadFor(opts.toggles));
-      return;
-    }
-
-    if (req.method === 'GET' && path === `${PATH_PREFIX}/series`) {
-      if (opts.seriesOverride) {
-        sendJson(res, opts.seriesOverride.status, opts.seriesOverride.body);
-        return;
-      }
-      const token = req.headers[AUTH_HEADER.toLowerCase()];
-      if (!token) {
-        sendJson(res, 401, { error: 'unauthorized' });
-        return;
-      }
-      const panel = url.searchParams.get('panel');
-      const range = url.searchParams.get('range');
-      const end = url.searchParams.get('end');
-      if (!panel || !range || !end) {
-        sendJson(res, 400, { error: 'panel, range, and end are required' });
-        return;
-      }
-      sendJson(res, 200, seriesFor(opts.toggles, panel, range as RangeKey, end));
-      return;
-    }
-
-    if (req.method === 'GET' && path === `${PATH_PREFIX}/public`) {
-      if (opts.publicOverride) {
-        sendJson(res, opts.publicOverride.status, opts.publicOverride.body);
-        return;
-      }
-      if (!opts.toggles.public_reliability) {
-        sendAppOriginFallback(res);
-        return;
-      }
-      sendJson(res, 200, publicPayload());
-      return;
-    }
-
-    if (req.method === 'POST' && path === REFRESH_PATH) {
-      if (opts.refreshOverride) {
-        sendJson(res, opts.refreshOverride.status, opts.refreshOverride.body);
-        return;
-      }
-      if (!req.headers.authorization) {
-        sendJson(res, 401, { error: 'unauthorized' });
-        return;
-      }
-      sendJson(res, 200, { access_token: 'refreshed-access-token' });
-      return;
-    }
-
-    sendAppOriginFallback(res);
+    const route = routes.get(`${req.method} ${url.pathname}`);
+    if (route) route({ req, res, url });
+    else sendAppOriginFallback(res);
   }
 
   const server: Server = createServer(handle);

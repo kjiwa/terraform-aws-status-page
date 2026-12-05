@@ -50,6 +50,200 @@ function instancePairs(i: Instance, capacity: HostData['capacity'] | null): [str
   return pairs;
 }
 
+function useHostChart(m: HostMetrics | undefined) {
+  // host_metrics drops a failed series entirely rather than zeroing it --
+  // CPU and memory fail independently, so whichever of the two came back
+  // carries the full CHART_RANGES key set, and either one's own `ranges`
+  // object is enough to know what's available.
+  const ranges: Partial<Record<RangeKey, (number | null)[]>> =
+    m?.cpu_percent?.ranges || m?.mem_used_percent?.ranges || {};
+  const available = availableRanges((key) => ranges[key] !== undefined);
+  const [selected, setSelected] = useState<RangeKey | undefined>(() => defaultSelected(available));
+  // <pathPrefix>/series?panel=host_metrics also feeds Storage's own chart (a
+  // separate call there, with its own range/end -- the two surfaces pan
+  // independently even though they share this one endpoint shape).
+  const [end, setEnd] = useState<string | null>(null);
+  const series = useSeries<HostMetrics>('host_metrics', selected, end);
+  const [index, setIndex] = useResettableIndex(`${selected}:${end}`);
+  return { available, selected, setSelected, end, setEnd, series, index, setIndex };
+}
+
+type HostChart = ReturnType<typeof useHostChart>;
+
+interface HostArrays {
+  cpu?: (number | null)[];
+  mem?: (number | null)[];
+}
+
+// Panning replaces only these two arrays -- current (see hostKeyItems) and
+// every other Host field keep reading the live `m`/`d` props, per the parent
+// plan's "Panel wiring" rule.
+function hostArrays(m: HostMetrics, chart: HostChart): HostArrays {
+  const { selected: key, series } = chart;
+  if (!key) return {};
+  const seriesM = series.data && !('error' in series.data) ? series.data : undefined;
+  return {
+    cpu: seriesM?.cpu_percent?.ranges[key] ?? m.cpu_percent?.ranges[key],
+    mem: seriesM?.mem_used_percent?.ranges[key] ?? m.mem_used_percent?.ranges[key],
+  };
+}
+
+function hostChartSeries(m: HostMetrics, { cpu, mem }: HostArrays): ChartSeries[] {
+  const chartSeries: ChartSeries[] = [];
+  if (m.cpu_percent && cpu) chartSeries.push({ values: cpu, colorVar: '--sp-chart-1' });
+  if (m.mem_used_percent && mem) {
+    chartSeries.push({ values: mem, colorVar: '--sp-chart-2' });
+  }
+  return chartSeries;
+}
+
+// At rest (index === null), this is exactly the original's current-
+// reading key: CPU/memory's own `current` scalar, read off the 24h
+// query's freshest datapoint regardless of which range is selected (see
+// host_metrics()'s docstring in status.py) -- deliberately not "the
+// range's own last bucket," which can lag current by up to that range's
+// own period. Inspecting a specific index instead reads that range's
+// ranges[key][i] directly, per the parent plan -- the two are genuinely
+// different data (a live scalar vs. a historical per-bucket array), so
+// this stays one function with one branch rather than pretending they're
+// interchangeable.
+function hostKeyItems(
+  m: HostMetrics,
+  arrays: HostArrays,
+  index: number | null,
+  when: (i: number) => string,
+): ComponentChildren[] {
+  const items: ComponentChildren[] = [];
+  const cpuV = index === null ? m.cpu_percent?.current : arrays.cpu?.[index];
+  const memV = index === null ? m.mem_used_percent?.current : arrays.mem?.[index];
+  // 1 decimal, not fmtPct's 2-decimal default: a gauge sampled at
+  // 5-minute granularity has no business claiming "1.30%" precision.
+  if (m.cpu_percent) {
+    items.push(<LegendPair key="cpu" cls="c-chart1" label={`CPU ${fmtPct(cpuV, 1)}`} />);
+  }
+  if (m.mem_used_percent) {
+    items.push(<LegendPair key="mem" cls="c-chart2" label={`memory ${fmtPct(memV, 1)}`} />);
+  }
+  if (index !== null) items.push(<span key="when">{when(index)}</span>);
+  return items;
+}
+
+function HostPlot({ m, chart }: { m: HostMetrics; chart: HostChart }) {
+  const { selected: key, end, series, index, setIndex } = chart;
+  const arrays = hostArrays(m, chart);
+  const chartSeries = hostChartSeries(m, arrays);
+  if (!key || chartSeries.length === 0) return null;
+  const rangeCount = Math.max(arrays.cpu?.length ?? 0, arrays.mem?.length ?? 0);
+  const echoedEnd = end !== null ? series.end : null;
+  const when = (i: number) => relativeLabel(key, i, rangeCount, echoedEnd);
+
+  return (
+    <>
+      <LineChart
+        series={chartSeries}
+        opts={{
+          min: 0,
+          max: 100,
+          yFormat: (v) => v + '%',
+          ...windowAxisLabels(key, echoedEnd),
+          ariaLabel: `CPU and memory percent used, last ${key}`,
+          describeIndex: (i) =>
+            `CPU ${fmtPct(arrays.cpu?.[i], 1)}, memory ${fmtPct(arrays.mem?.[i], 1)}, ${when(i)}`,
+        }}
+        inspect={{ index, onIndex: setIndex }}
+      />
+      <Inspector>{hostKeyItems(m, arrays, index, when)}</Inspector>
+    </>
+  );
+}
+
+function CpuMemory({ m, chart, canPan }: { m: HostMetrics; chart: HostChart; canPan?: boolean }) {
+  const { available, selected, setSelected, end, setEnd, series } = chart;
+  return (
+    <div>
+      <h4>CPU & memory</h4>
+      <p class="note">
+        CPU is the average across the group's instances; memory is the average the instances report.
+        Both show percent used.
+      </p>
+      <RangeSelector
+        available={available}
+        selected={selected ?? ''}
+        onSelect={(v) => setSelected(v as RangeKey)}
+      />
+      {canPan && selected && (
+        <WindowNav range={selected} end={end} echoedEnd={series.end} onChange={setEnd} />
+      )}
+      {series.error && <ErrNote message={series.error} />}
+      {/* host_metrics carries no timestamps -- relative labels are
+          the honest axis here, not clock times synthesized from a
+          bucket count that duplicates a server-side contract. */}
+      <div class={series.loading ? 'panning' : undefined} aria-busy={series.loading || undefined}>
+        <HostPlot m={m} chart={chart} />
+      </div>
+    </div>
+  );
+}
+
+function Instances({ d }: { d: HostData }) {
+  const instances = d.instances;
+  return (
+    <>
+      {instances.map((i, n) => (
+        <div key={i.id}>
+          <h4>{instances.length > 1 ? `Instance ${n + 1}` : 'Instance'}</h4>
+          <Kv pairs={instancePairs(i, instances.length === 1 ? d.capacity : null)} />
+          <Identifiers
+            pairs={[
+              ['Instance ID', i.id],
+              ['AMI', i.ami_id],
+              ['Root volume', i.root_volume_id],
+            ]}
+          />
+        </div>
+      ))}
+    </>
+  );
+}
+
+function Fleet({ capacity }: { capacity: HostData['capacity'] }) {
+  return (
+    <div>
+      <h4>Fleet</h4>
+      <Kv pairs={[['Capacity', capacityText(capacity)]]} />
+    </div>
+  );
+}
+
+// A whole-call failure is surfaced the same way every other panel's
+// top-level error is -- it must not vanish silently just because
+// it's merged into a card that also has identity rows to show.
+function MetricsErrors({ m }: { m: HostMetrics | PanelError | undefined }) {
+  if (m && 'error' in m) return <ErrNote message={m.error} />;
+  return (
+    <>
+      {m?.cpu_percent_error && <ErrNote message={m.cpu_percent_error} />}
+      {m?.mem_used_percent_error && <ErrNote message={m.mem_used_percent_error} />}
+    </>
+  );
+}
+
+function HostError({ message }: { message: string }) {
+  return (
+    <Card title="Host">
+      <ErrNote message={message} />
+    </Card>
+  );
+}
+
+function HostEmpty() {
+  return (
+    <Card title="Host">
+      <p class="note">No running instance (environment asleep?).</p>
+    </Card>
+  );
+}
+
 export function Host({
   d,
   m,
@@ -59,208 +253,23 @@ export function Host({
   m: HostMetrics | PanelError | undefined;
   canPan?: boolean;
 }) {
-  // host_metrics drops a failed series entirely rather than zeroing it --
-  // CPU and memory fail independently, so whichever of the two came back
-  // carries the full CHART_RANGES key set, and either one's own `ranges`
-  // object is enough to know what's available.
-  const metricsOk = !!(m && !('error' in m));
-  const hostRanges: Partial<Record<RangeKey, (number | null)[]>> =
-    (metricsOk &&
-      m &&
-      !('error' in m) &&
-      ((m.cpu_percent && m.cpu_percent.ranges) ||
-        (m.mem_used_percent && m.mem_used_percent.ranges))) ||
-    {};
-  const hostAvailable = availableRanges((key) => hostRanges[key] !== undefined);
-  const [hostSelected, setHostSelected] = useState<RangeKey | undefined>(() =>
-    defaultSelected(hostAvailable),
-  );
-  // <pathPrefix>/series?panel=host_metrics also feeds Storage's own chart (a
-  // separate call there, with its own range/end -- the two surfaces pan
-  // independently even though they share this one endpoint shape).
-  const [hostEnd, setHostEnd] = useState<string | null>(null);
-  const hostSeries = useSeries<HostMetrics>('host_metrics', hostSelected, hostEnd);
-  const [hostIndex, setHostIndex] = useResettableIndex(`${hostSelected}:${hostEnd}`);
+  const metrics = m && !('error' in m) ? m : undefined;
+  const chart = useHostChart(metrics);
 
   if (!d) return null;
-  if ('error' in d) {
-    return (
-      <Card title="Host">
-        <ErrNote message={d.error} />
-      </Card>
-    );
-  }
-  const instances = d.instances;
-  if (instances.length === 0) {
-    return (
-      <Card title="Host">
-        <p class="note">No running instance (environment asleep?).</p>
-      </Card>
-    );
-  }
-
-  const showChart = metricsOk && hostAvailable.length > 0;
-  const key = hostSelected;
-  // Panning replaces only these two arrays -- current (below) and every
-  // other Host field keep reading the live `m`/`d` props, per the parent
-  // plan's "Panel wiring" rule.
-  const seriesM = hostSeries.data && !('error' in hostSeries.data) ? hostSeries.data : undefined;
-  const cpuAtRange = key
-    ? (seriesM?.cpu_percent?.ranges[key] ??
-      (m && !('error' in m) ? m.cpu_percent?.ranges[key] : undefined))
-    : undefined;
-  const memAtRange = key
-    ? (seriesM?.mem_used_percent?.ranges[key] ??
-      (m && !('error' in m) ? m.mem_used_percent?.ranges[key] : undefined))
-    : undefined;
-  const rangeCount = Math.max(cpuAtRange?.length ?? 0, memAtRange?.length ?? 0);
-  const chartSeries: ChartSeries[] = [];
-  if (showChart && m && !('error' in m) && key) {
-    if (m.cpu_percent && cpuAtRange)
-      chartSeries.push({ values: cpuAtRange, colorVar: '--sp-chart-1' });
-    if (m.mem_used_percent && memAtRange) {
-      chartSeries.push({ values: memAtRange, colorVar: '--sp-chart-2' });
-    }
-  }
-
-  // At rest (hostIndex === null), this is exactly the original's current-
-  // reading key: CPU/memory's own `current` scalar, read off the 24h
-  // query's freshest datapoint regardless of which range is selected (see
-  // host_metrics()'s docstring in status.py) -- deliberately not "the
-  // range's own last bucket," which can lag current by up to that range's
-  // own period. Inspecting a specific index instead reads that range's
-  // ranges[key][i] directly, per the parent plan -- the two are genuinely
-  // different data (a live scalar vs. a historical per-bucket array), so
-  // this stays one function with one branch rather than pretending they're
-  // interchangeable.
-  function keyItems(): ComponentChildren[] {
-    if (!showChart || !m || 'error' in m || !key) return [];
-    if (hostIndex === null) {
-      const items: ComponentChildren[] = [];
-      // 1 decimal, not fmtPct's 2-decimal default: a gauge sampled at
-      // 5-minute granularity has no business claiming "1.30%" precision.
-      if (m.cpu_percent) {
-        items.push(
-          <LegendPair key="cpu" cls="c-chart1" label={`CPU ${fmtPct(m.cpu_percent.current, 1)}`} />,
-        );
-      }
-      if (m.mem_used_percent) {
-        items.push(
-          <LegendPair
-            key="mem"
-            cls="c-chart2"
-            label={`memory ${fmtPct(m.mem_used_percent.current, 1)}`}
-          />,
-        );
-      }
-      return items;
-    }
-    const cpuV = cpuAtRange?.[hostIndex];
-    const memV = memAtRange?.[hostIndex];
-    const items: ComponentChildren[] = [];
-    if (m.cpu_percent) {
-      items.push(<LegendPair key="cpu" cls="c-chart1" label={`CPU ${fmtPct(cpuV, 1)}`} />);
-    }
-    if (m.mem_used_percent) {
-      items.push(<LegendPair key="mem" cls="c-chart2" label={`memory ${fmtPct(memV, 1)}`} />);
-    }
-    items.push(
-      <span key="when">
-        {relativeLabel(key, hostIndex, rangeCount, hostEnd !== null ? hostSeries.end : null)}
-      </span>,
-    );
-    return items;
-  }
-
-  function describeIndex(i2: number): string {
-    if (!key) return '';
-    const cpuV = cpuAtRange?.[i2];
-    const memV = memAtRange?.[i2];
-    return `CPU ${fmtPct(cpuV, 1)}, memory ${fmtPct(memV, 1)}, ${relativeLabel(key, i2, rangeCount, hostEnd !== null ? hostSeries.end : null)}`;
-  }
+  if ('error' in d) return <HostError message={d.error} />;
+  if (d.instances.length === 0) return <HostEmpty />;
 
   return (
     <Card title="Host">
       <div class="subgrid">
-        {instances.map((i, n) => (
-          <div key={i.id}>
-            <h4>{instances.length > 1 ? `Instance ${n + 1}` : 'Instance'}</h4>
-            <Kv pairs={instancePairs(i, instances.length === 1 ? d.capacity : null)} />
-            <Identifiers
-              pairs={[
-                ['Instance ID', i.id],
-                ['AMI', i.ami_id],
-                ['Root volume', i.root_volume_id],
-              ]}
-            />
-          </div>
-        ))}
-        {instances.length > 1 && (
-          <div>
-            <h4>Fleet</h4>
-            <Kv pairs={[['Capacity', capacityText(d.capacity)]]} />
-          </div>
-        )}
-        {showChart && (
-          <div>
-            <h4>CPU & memory</h4>
-            <p class="note">
-              CPU is the average across the group's instances; memory is the average the instances
-              report. Both show percent used.
-            </p>
-            <RangeSelector
-              available={hostAvailable}
-              selected={hostSelected ?? ''}
-              onSelect={(v) => setHostSelected(v as RangeKey)}
-            />
-            {canPan && key && (
-              <WindowNav
-                range={key}
-                end={hostEnd}
-                echoedEnd={hostSeries.end}
-                onChange={setHostEnd}
-              />
-            )}
-            {hostSeries.error && <ErrNote message={hostSeries.error} />}
-            {/* host_metrics carries no timestamps -- relative labels are
-                the honest axis here, not clock times synthesized from a
-                bucket count that duplicates a server-side contract. */}
-            <div
-              class={hostSeries.loading ? 'panning' : undefined}
-              aria-busy={hostSeries.loading || undefined}
-            >
-              {chartSeries.length > 0 && (
-                <>
-                  <LineChart
-                    series={chartSeries}
-                    opts={{
-                      min: 0,
-                      max: 100,
-                      yFormat: (v) => v + '%',
-                      ...windowAxisLabels(key, hostEnd !== null ? hostSeries.end : null),
-                      ariaLabel: `CPU and memory percent used, last ${key}`,
-                      describeIndex,
-                    }}
-                    inspect={{ index: hostIndex, onIndex: setHostIndex }}
-                  />
-                  <Inspector>{keyItems()}</Inspector>
-                </>
-              )}
-            </div>
-          </div>
+        <Instances d={d} />
+        {d.instances.length > 1 && <Fleet capacity={d.capacity} />}
+        {metrics && chart.available.length > 0 && (
+          <CpuMemory m={metrics} chart={chart} canPan={canPan} />
         )}
       </div>
-      {/* A whole-call failure is surfaced the same way every other panel's
-          top-level error is -- it must not vanish silently just because
-          it's merged into a card that also has identity rows to show. */}
-      {m && 'error' in m ? (
-        <ErrNote message={m.error} />
-      ) : (
-        <>
-          {m?.cpu_percent_error && <ErrNote message={m.cpu_percent_error} />}
-          {m?.mem_used_percent_error && <ErrNote message={m.mem_used_percent_error} />}
-        </>
-      )}
+      <MetricsErrors m={m} />
     </Card>
   );
 }
