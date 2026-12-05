@@ -471,18 +471,42 @@ def handle_recovered(detail):
         notify_wake()
         return
 
+    started, ended = outage_edges(detail)
+    duration_s = int((ended - started).total_seconds())
+    state.pop("outage")
+    cause, old = attribute_outage(state, started, ended)
+
+    new = current_asg_instance()
+    needed_at = parse_ts(old["time"]) if old and old.get("time") else started
+    facts = launch_facts(new, needed_at, ended)
+    activity = last_scaling_activity()
+
+    notify(
+        f"[{NAME_PREFIX}] RECOVERED after {fmt_duration(duration_s)} - {cause}",
+        recovery_body(started, ended, duration_s, cause, old, new, facts, activity),
+    )
+
+    episode = episode_record(started, ended, duration_s, cause, old, new, facts)
+    write_episode(episode, ended)
+    save_state(state)
+    print(json.dumps({"episode": episode}))
+
+
+def outage_edges(detail):
+    """The (started, ended) datetimes of the outage the alarm's edges bound,
+    narrowed by the availability metric."""
     alarm_ended = parse_ts(detail["state"]["timestamp"])
     alarm_started = parse_ts(detail["previousState"]["timestamp"])
     series = edge_metric_series(alarm_started, alarm_ended)
-    started = first_down(series, alarm_started)
-    ended = recovery(series, alarm_ended)
-    duration_s = int((ended - started).total_seconds())
+    return first_down(series, alarm_started), recovery(series, alarm_ended)
 
-    state.pop("outage")
+
+def attribute_outage(state, started, ended):
+    """The (cause, reclaimed instance or None) of the outage; removes the
+    departed instances' warnings from `state` once they are attributed."""
     departed = departed_interruptions(state)
     interruption = latest_marker(attributable_interruptions(state, departed))
     cause = classify_cause(started, ended, interruption)
-    planned = cause in PLANNED_CAUSES
     # Consume the departed instances' warnings once attributed, so a later
     # unrelated outage can't be mis-tagged spot-reclaim off the same stale
     # warnings. A surviving instance's warning stays, and a failed ASG lookup
@@ -491,12 +515,10 @@ def handle_recovered(detail):
     if old:
         for id_ in departed or {}:
             state["interruptions"].pop(id_)
+    return cause, old
 
-    new = current_asg_instance()
-    needed_at = parse_ts(old["time"]) if old and old.get("time") else started
-    facts = launch_facts(new, needed_at, ended)
-    activity = last_scaling_activity()
 
+def recovery_body(started, ended, duration_s, cause, old, new, facts, activity):
     lines = [
         f"{SITE_URL} RECOVERED after {fmt_duration(duration_s)} (down {iso(started)} - {iso(ended)})."
     ]
@@ -516,22 +538,23 @@ def handle_recovered(detail):
             )
     if activity:
         lines.append(f"Last ASG activity: {activity}")
+    return "\n".join(lines)
 
-    notify(
-        f"[{NAME_PREFIX}] RECOVERED after {fmt_duration(duration_s)} - {cause}",
-        "\n".join(lines),
-    )
 
-    episode = {
+def episode_record(started, ended, duration_s, cause, old, new, facts):
+    return {
         "started": iso(started),
         "ended": iso(ended),
         "duration_s": duration_s,
         "cause": cause,
-        "planned": planned,
+        "planned": cause in PLANNED_CAUSES,
         "old_instance": old,
         "new_instance": new,
         **facts,
     }
+
+
+def write_episode(episode, ended):
     logs.put_log_events(
         logGroupName=EPISODES_LOG_GROUP,
         logStreamName=EPISODES_LOG_STREAM,
@@ -539,8 +562,6 @@ def handle_recovered(detail):
             {"timestamp": int(ended.timestamp() * 1000), "message": json.dumps(episode)}
         ],
     )
-    save_state(state)
-    print(json.dumps({"episode": episode}))
 
 
 def notify_wake():
@@ -565,6 +586,14 @@ def classify_cause(started, ended, interruption):
     match wins, falling through to "unknown". See the module docstring for
     the ordering and the matching windows.
     """
+    return (
+        marker_cause(started, interruption) or pulled_cause(started, ended) or "unknown"
+    )
+
+
+def marker_cause(started, interruption):
+    """The cause named by the first matching marker, else None. Markers are
+    read from SSM only when the earlier ones did not match."""
     if attributed_by_marker(interruption, started, *MARKER_LEAD_BEFORE_OUTAGE_S):
         return "spot-reclaim"
     if attributed_by_marker(
@@ -581,6 +610,12 @@ def classify_cause(started, ended, interruption):
         load_marker(LAST_BACKUP_SNAPSHOT_PARAM), started, *MARKER_LEAD_BEFORE_OUTAGE_S
     ):
         return "backup"
+    return None
+
+
+def pulled_cause(started, ended):
+    """The cause named by the first matching AWS activity near the outage,
+    else None."""
     since = started - datetime.timedelta(seconds=PULLED_ATTRIBUTION_WINDOW_S)
     if recent_deployment(since, ended):
         return "deploy"
@@ -590,7 +625,7 @@ def classify_cause(started, ended, interruption):
         return "capacity-change"
     if recent_scaling_cause(since, ended, UNHEALTHY_CAUSE):
         return "health-replace"
-    return "unknown"
+    return None
 
 
 def attributed_by_marker(marker, started, min_lead_s, max_lead_s):
