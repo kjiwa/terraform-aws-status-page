@@ -25,7 +25,9 @@ resource "aws_s3_bucket_versioning" "status_assets" {
   }
 }
 
-# SSE-S3: CloudFront reads through OAC, which needs no KMS grant.
+# SSE-S3, not a CMK: CloudFront reads through OAC without a KMS grant, and the
+# objects are the page shell every visitor downloads.
+#trivy:ignore:AWS-0132
 resource "aws_s3_bucket_server_side_encryption_configuration" "status_assets" {
   bucket = aws_s3_bucket.status_assets.id
 

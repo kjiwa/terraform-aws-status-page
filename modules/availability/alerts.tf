@@ -1,7 +1,9 @@
 # Publishers: the availability Lambda (IAM-authorized, same account), EventBridge
 # rules in this account, and the CloudWatch alarms named in var.alarm_publishers;
 # the last two publish as service principals, not IAM identities, so they need
-# the topic policy below.
+# the topic policy below. No CMK: every publisher principal would need a grant
+# in the key policy, and the payloads are alarm names and one-line summaries.
+#trivy:ignore:AWS-0095
 resource "aws_sns_topic" "alerts" {
   name = "${var.name_prefix}-alerts"
 
