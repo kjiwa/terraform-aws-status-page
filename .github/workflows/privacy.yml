@@ -10,4 +10,4 @@ permissions:
 
 jobs:
   privacy:
-    uses: kjiwa/.github/.github/workflows/privacy.yml@547cd4686bf9cd63a939e6373c37dfcb6838c08c # main
+    uses: kjiwa/.github/.github/workflows/privacy.yml@a70857f1470e2bede4008c22ae12cd15af819b63 # main

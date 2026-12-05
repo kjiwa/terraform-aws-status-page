@@ -3688,7 +3688,7 @@ class TtlCacheTests(unittest.TestCase):
 class BackupsTests(unittest.TestCase):
     NOW = dt(2026, 7, 15, 12, 0, 0)
     VAULT = "vault-a"
-    COPY_ARN = "arn:aws:backup:us-west-2:222233334444:backup-vault:offsite"
+    COPY_ARN = "arn:aws:backup:us-west-2:123456789012:backup-vault:offsite"
 
     def setUp(self):
         now = self.NOW
@@ -3790,7 +3790,7 @@ class BackupsTests(unittest.TestCase):
                 "destination": {
                     "name": "offsite",
                     "region": "us-west-2",
-                    "account_id": "222233334444",
+                    "account_id": "123456789012",
                     "locked": False,
                     "recovery_points": 3,
                 },
@@ -3867,7 +3867,7 @@ class BackupsTests(unittest.TestCase):
         result = status.backups()
         self.assertEqual(
             result["destination"],
-            {"name": "offsite", "region": "us-west-2", "account_id": "222233334444"},
+            {"name": "offsite", "region": "us-west-2", "account_id": "123456789012"},
         )
         self.assertEqual(result["destination_error"], "RuntimeError: assume failed")
 
