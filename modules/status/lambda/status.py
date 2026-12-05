@@ -318,20 +318,20 @@ _cost_cache = TtlCache(COST_CACHE_TTL_S)
 PUBLIC_CACHE_CONTROL_HEALTHY = "public, s-maxage=300, max-age=60"
 PUBLIC_CACHE_CONTROL_DEGRADED = "public, max-age=10"
 
-# Module-level warm cache for the public payload.
-# This is an abuse bound, not a cost optimization -- CloudFront already caps
-# origin fetches for this behavior at roughly one per regional edge cache per
-# s-maxage=300s window on the honest path, so this cache's job is bounding
-# what a flood that bypasses or races the edge cache can do to this Lambda's
-# concurrency and to the AWS
+# Module-level warm cache for the public payload. This is an abuse bound, not
+# a cost optimization -- CloudFront already caps origin fetches for this
+# behavior at roughly one per regional edge cache per s-maxage=300s window on
+# the honest path, so this cache's job is bounding what a flood that bypasses
+# or races the edge cache can do to this Lambda's concurrency and to the AWS
 # APIs behind it, not saving money on an already-cheap call.
 PUBLIC_CACHE_TTL_S = 60
 _public_cache = TtlCache(PUBLIC_CACHE_TTL_S)
 
-# Warm cache for the panel payload collect_status() assembles. The panels are identical for every caller
-# (only caller_role differs, stitched on in data_response()), so a hit here
-# skips the whole fan-out. This is what makes the deadline in collect_status()
-# stop mattering in practice: most requests never reach it.
+# Warm cache for the panel payload collect_status() assembles. The panels are
+# identical for every caller (only caller_role differs, stitched on in
+# data_response()), so a hit here skips the whole fan-out. This is what makes
+# the deadline in collect_status() stop mattering in practice: most requests
+# never reach it.
 DATA_CACHE_TTL_S = 30
 _data_cache = TtlCache(DATA_CACHE_TTL_S)
 
@@ -340,10 +340,9 @@ _data_cache = TtlCache(DATA_CACHE_TTL_S)
 # independent of any individual range's own window_days/RANGES entry.
 SERIES_MAX_AGE_DAYS = 455
 
-# Bounded by eviction as well as expiry:
-# a panned window's `end` is a distinct, immutable point in the past (unlike
-# the live payload, which is always "now"), so the natural cache key is
-# unbounded and must be capped by eviction, not just expiry. 8 entries is
+# Bounded by eviction as well as expiry: a panned window's `end` is a
+# distinct, immutable point in the past (unlike the live payload, which is
+# always "now"), so the natural cache key is unbounded. 8 entries is
 # enough to hold a few minutes of one operator scrubbing back and forth
 # without thrashing. 600s -- 20x DATA_CACHE_TTL_S -- because a completed
 # window's data never changes; the only thing that can invalidate an entry
