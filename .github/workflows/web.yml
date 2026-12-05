@@ -9,6 +9,7 @@ on:
     paths:
       - 'build/web/**'
       - '.github/workflows/web.yml'
+      - 'modules/status/functions/**'
       - 'modules/status/dist/**'
       - 'modules/status/lambda/*.schema.json'
   push:
@@ -16,6 +17,7 @@ on:
     paths:
       - 'build/web/**'
       - '.github/workflows/web.yml'
+      - 'modules/status/functions/**'
       - 'modules/status/dist/**'
       - 'modules/status/lambda/*.schema.json'
   workflow_dispatch:
@@ -51,17 +53,11 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build:check
-      # Resolved once, up front, so the cache key doesn't need `npm ls`
-      # inside the cache step itself -- actions/cache can't run arbitrary
-      # commands to compute a key, only hash a file or interpolate a prior
-      # step's output.
-      - id: playwright-version
-        run: echo "version=$(node -e "console.log(require('./package-lock.json').packages['node_modules/@playwright/test'].version)")" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         id: playwright-cache
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ steps.playwright-version.outputs.version }}-chromium
+          key: playwright-${{ hashFiles('build/web/package-lock.json') }}-chromium
       # --with-deps installs Chromium's OS-level shared libraries too; on a
       # cache hit the browser binary itself is already present, but the
       # system packages it needs are not cached (they belong to the

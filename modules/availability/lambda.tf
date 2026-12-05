@@ -7,20 +7,10 @@ locals {
   site_url   = "https://${var.primary_domain}/"
   account_id = data.aws_caller_identity.current.account_id
 
-  codedeploy = coalesce(var.codedeploy, {
-    app_name              = ""
-    deployment_group_name = ""
-    deliberate_creators   = []
-  })
-
-  marker_params = {
-    rightsize       = var.last_rightsize_param
-    health_watchdog = var.last_health_watchdog_param
-    backup_snapshot = var.last_backup_snapshot_param
-  }
-  marker_arns = [for m in local.marker_params : m.arn if m != null]
+  deliberate_causes = ["rightsize", "deploy", "instance-refresh", "capacity-change", "backup"]
 }
 
+data "aws_partition" "current" {}
 data "aws_region" "current" {}
 data "aws_caller_identity" "current" {}
 
@@ -49,7 +39,7 @@ resource "aws_lambda_function" "availability" {
     variables = {
       SITE_URL                       = local.site_url
       CANARY_ENABLED                 = tostring(var.canary_enabled)
-      PLANNED_CAUSES                 = join(",", var.planned_causes)
+      PLANNED_CAUSES                 = join(",", var.planned_causes == null ? local.deliberate_causes : var.planned_causes)
       ASG_NAME                       = var.asg_name
       SNS_TOPIC_ARN                  = aws_sns_topic.alerts.arn
       STATE_PARAM                    = aws_ssm_parameter.state.name
@@ -60,12 +50,12 @@ resource "aws_lambda_function" "availability" {
       SPOT_WARNINGS_LOG_STREAM       = aws_cloudwatch_log_stream.spot_warnings.name
       METRIC_NAMESPACE               = var.metric_namespace
       NAME_PREFIX                    = var.name_prefix
-      CODEDEPLOY_APP_NAME            = local.codedeploy.app_name
-      CODEDEPLOY_DEPLOYMENT_GROUP    = local.codedeploy.deployment_group_name
-      LAST_RIGHTSIZE_PARAM           = try(var.last_rightsize_param.name, "")
-      LAST_HEALTH_WATCHDOG_PARAM     = try(var.last_health_watchdog_param.name, "")
-      LAST_BACKUP_SNAPSHOT_PARAM     = try(var.last_backup_snapshot_param.name, "")
-      DELIBERATE_DEPLOYMENT_CREATORS = join(",", local.codedeploy.deliberate_creators)
+      CODEDEPLOY_APP_NAME            = try(var.codedeploy.app_name, "")
+      CODEDEPLOY_DEPLOYMENT_GROUP    = try(var.codedeploy.deployment_group_name, "")
+      LAST_RIGHTSIZE_PARAM           = try(var.markers.rightsize.name, "")
+      LAST_HEALTH_WATCHDOG_PARAM     = try(var.markers.health_watchdog.name, "")
+      LAST_BACKUP_SNAPSHOT_PARAM     = try(var.markers.backup_snapshot.name, "")
+      DELIBERATE_DEPLOYMENT_CREATORS = join(",", try(var.codedeploy.deliberate_creators, []))
     }
   }
 
@@ -267,21 +257,19 @@ data "aws_iam_policy_document" "availability" {
   # Markers: read-only; the writers own the write side. Cause attribution
   # (availability.py's classify_cause()) reads these back.
   dynamic "statement" {
-    for_each = length(local.marker_arns) > 0 ? [1] : []
+    for_each = length(var.markers) > 0 ? [1] : []
     content {
       sid       = "Markers"
       effect    = "Allow"
       actions   = ["ssm:GetParameter"]
-      resources = local.marker_arns
+      resources = [for m in var.markers : m.arn]
     }
   }
 
   # Deploy cause attribution: list/read this app's own deployment history to
-  # check whether one was created around the outage start. ListDeployments is
-  # scopable to the deployment group; BatchGetDeployments is scoped by
-  # individual deployment (arn:...:deployment:<id>), and deployment IDs aren't
-  # known ahead of time, so that half is wildcarded within this account/region
-  # rather than opened up to "*".
+  # check whether one was created around the outage start. All three actions
+  # authorize against the deployment group (Service Authorization Reference,
+  # AWS CodeDeploy).
   dynamic "statement" {
     for_each = var.codedeploy == null ? [] : [var.codedeploy]
     content {
@@ -293,8 +281,7 @@ data "aws_iam_policy_document" "availability" {
         "codedeploy:GetDeployment",
       ]
       resources = [
-        "arn:aws:codedeploy:${data.aws_region.current.region}:${local.account_id}:deploymentgroup:${statement.value.app_name}/${statement.value.deployment_group_name}",
-        "arn:aws:codedeploy:${data.aws_region.current.region}:${local.account_id}:deployment:*",
+        "arn:${data.aws_partition.current.partition}:codedeploy:${data.aws_region.current.region}:${local.account_id}:deploymentgroup:${statement.value.app_name}/${statement.value.deployment_group_name}",
       ]
     }
   }

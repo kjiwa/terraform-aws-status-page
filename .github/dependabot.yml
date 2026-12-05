@@ -23,6 +23,13 @@ updates:
     groups:
       providers:
         patterns: ["*"]
+  - package-ecosystem: terraform
+    directory: /modules/host-alarms
+    schedule:
+      interval: weekly
+    groups:
+      providers:
+        patterns: ["*"]
 
   - package-ecosystem: pre-commit
     directory: /

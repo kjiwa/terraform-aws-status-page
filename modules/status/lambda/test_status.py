@@ -2905,8 +2905,8 @@ class LogGroupReadsPerRequestTests(unittest.TestCase):
             return 10_000
 
     def setUp(self):
-        status._public_cache.update(data=None, fetched_at=0.0)
-        self.addCleanup(status._public_cache.update, data=None, fetched_at=0.0)
+        status._public_cache.clear()
+        self.addCleanup(status._public_cache.clear)
         started = "2026-09-01T10:00:00Z"
         self.fake = FakeLogs(
             {
@@ -2961,8 +2961,8 @@ class PublicResponseTests(unittest.TestCase):
             return 10_000
 
     def setUp(self):
-        status._public_cache.update(data=None, fetched_at=0.0)
-        self.addCleanup(status._public_cache.update, data=None, fetched_at=0.0)
+        status._public_cache.clear()
+        self.addCleanup(status._public_cache.clear)
         patches = [
             mock.patch.object(status, "PUBLIC_RELIABILITY", "true"),
             mock.patch.object(status, "reliability", return_value={"ranges": {}}),
@@ -3031,7 +3031,7 @@ class PublicResponseTests(unittest.TestCase):
     def test_spot_enabled_flag_follows_the_env_var(self):
         for env, expected in (("true", True), ("false", False)):
             with self.subTest(env=env):
-                status._public_cache.update(data=None, fetched_at=0.0)
+                status._public_cache.clear()
                 with mock.patch.object(status, "SPOT_ENABLED", env):
                     _, body = self.get()
                 self.assertIs(body["spot_enabled"], expected)
@@ -3070,7 +3070,7 @@ class PublicResponseTests(unittest.TestCase):
         self.assertEqual(
             response["headers"]["Cache-Control"], status.PUBLIC_CACHE_CONTROL_DEGRADED
         )
-        self.assertIsNone(status._public_cache["data"])
+        self.assertIsNone(status._public_cache.get())
 
 
 class DataResponseSpotFlagTests(unittest.TestCase):
@@ -3087,7 +3087,9 @@ class DataResponseSpotFlagTests(unittest.TestCase):
                     mock.patch.object(
                         status, "collect_status", return_value={"app": {}}
                     ),
-                    mock.patch.dict(status._data_cache, {"data": None}),
+                    mock.patch.object(
+                        status, "_data_cache", status.TtlCache(status.DATA_CACHE_TTL_S)
+                    ),
                 ):
                     response = status.data_response({}, self.FakeContext())
                 self.assertIs(json.loads(response["body"])["spot_enabled"], expected)
@@ -3448,8 +3450,8 @@ def route_event(path, token="ok"):
 
 class PluginAuthTests(unittest.TestCase):
     def setUp(self):
-        self.addCleanup(status._data_cache.update, data=None, fetched_at=0.0)
-        status._data_cache.update(data=None, fetched_at=0.0)
+        self.addCleanup(status._data_cache.clear)
+        status._data_cache.clear()
         patcher = mock.patch.object(
             status, "collect_status", return_value={"app": {"release": {}}}
         )
@@ -3547,12 +3549,12 @@ class AppSectionTests(unittest.TestCase):
         self.assertEqual(self.collect({})["app"], {})
 
     def test_a_failed_app_section_is_not_cached(self):
-        status._data_cache.update(data=None, fetched_at=0.0)
-        self.addCleanup(status._data_cache.update, data=None, fetched_at=0.0)
+        status._data_cache.clear()
+        self.addCleanup(status._data_cache.clear)
         panels = {"app": {"bad": {"error": "x"}}, "incidents": []}
         with mock.patch.object(status, "collect_status", return_value=panels):
             status.data_response({"x-token": "ok"}, FakeContext())
-        self.assertIsNone(status._data_cache["data"])
+        self.assertIsNone(status._data_cache.get())
 
 
 class OptionalDeploymentTests(unittest.TestCase):
@@ -3604,8 +3606,8 @@ class OptionalStorageBucketTests(unittest.TestCase):
 
 class SourceRepoTests(unittest.TestCase):
     def test_empty_source_repo_env_is_null_in_the_payload(self):
-        status._data_cache.update(data=None, fetched_at=0.0)
-        self.addCleanup(status._data_cache.update, data=None, fetched_at=0.0)
+        status._data_cache.clear()
+        self.addCleanup(status._data_cache.clear)
         with (
             mock.patch.object(status, "SOURCE_REPO", None),
             mock.patch.object(status, "collect_status", return_value={"app": {}}),
@@ -3626,9 +3628,260 @@ class CostFirstOfMonthTests(unittest.TestCase):
         with (
             mock.patch.object(status.datetime, "datetime", FrozenDatetime),
             mock.patch.object(status, "ce") as ce,
-            mock.patch.dict(status._cost_cache, {"data": None, "fetched_at": 0.0}),
+            mock.patch.object(
+                status, "_cost_cache", status.TtlCache(status.COST_CACHE_TTL_S)
+            ),
         ):
             result = status.cost()
         ce.get_cost_and_usage.assert_not_called()
         self.assertEqual(result["month_to_date_usd"], 0.0)
         self.assertEqual(result["top_services"], [])
+
+
+class TtlCacheTests(unittest.TestCase):
+    def test_fresh_entry_is_a_hit(self):
+        cache = status.TtlCache(ttl_s=10)
+        cache.put("v", now=100.0)
+        self.assertEqual(cache.get(now=109.9), "v")
+
+    def test_expired_entry_is_a_miss(self):
+        cache = status.TtlCache(ttl_s=10)
+        cache.put("v", now=100.0)
+        self.assertIsNone(cache.get(now=110.0))
+
+    def test_empty_cache_misses(self):
+        self.assertIsNone(status.TtlCache(ttl_s=10).get(now=0.0))
+
+    def test_single_slot_holds_one_value(self):
+        cache = status.TtlCache(ttl_s=10)
+        cache.put("a", now=1.0)
+        cache.put("b", now=2.0)
+        self.assertEqual(cache.get(now=3.0), "b")
+
+    def test_put_past_max_entries_evicts_the_least_recently_used(self):
+        cache = status.TtlCache(ttl_s=10, max_entries=2)
+        cache.put("a", "ka", now=1.0)
+        cache.put("b", "kb", now=1.0)
+        cache.put("c", "kc", now=1.0)
+        self.assertIsNone(cache.get("ka", now=2.0))
+        self.assertEqual(cache.get("kb", now=2.0), "b")
+        self.assertEqual(cache.get("kc", now=2.0), "c")
+
+    def test_a_hit_refreshes_recency(self):
+        cache = status.TtlCache(ttl_s=10, max_entries=2)
+        cache.put("a", "ka", now=1.0)
+        cache.put("b", "kb", now=1.0)
+        self.assertEqual(cache.get("ka", now=2.0), "a")
+        cache.put("c", "kc", now=2.0)
+        self.assertEqual(cache.get("ka", now=3.0), "a")
+        self.assertIsNone(cache.get("kb", now=3.0))
+
+    def test_clear_drops_every_entry(self):
+        cache = status.TtlCache(ttl_s=10, max_entries=2)
+        cache.put("a", "ka", now=1.0)
+        cache.put("b", "kb", now=1.0)
+        cache.clear()
+        self.assertIsNone(cache.get("ka", now=2.0))
+        self.assertIsNone(cache.get("kb", now=2.0))
+
+
+class BackupsTests(unittest.TestCase):
+    NOW = dt(2026, 7, 15, 12, 0, 0)
+    VAULT = "vault-a"
+    COPY_ARN = "arn:aws:backup:us-west-2:123456789012:backup-vault:offsite"
+
+    def setUp(self):
+        now = self.NOW
+
+        class FrozenDatetime(datetime.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return now if tz is None else now.astimezone(tz)
+
+        self.client = mock.MagicMock()
+        self.client.meta.region_name = "us-east-1"
+        self.client.describe_backup_vault.return_value = {
+            "BackupVaultName": self.VAULT,
+            "NumberOfRecoveryPoints": 7,
+            "Locked": True,
+        }
+        self.client.list_backup_jobs.side_effect = self.list_backup_jobs
+        self.client.list_copy_jobs.side_effect = self.list_copy_jobs
+        self.backup_jobs = {
+            "COMPLETED": [
+                {"CompletionDate": dt(2026, 7, 14, 12, 0, 0)},
+                {"CompletionDate": dt(2026, 7, 15, 6, 0, 0)},
+                {"CompletionDate": dt(2026, 7, 13, 12, 0, 0)},
+            ],
+            "FAILED": [{}, {}],
+        }
+        self.copy_jobs = {
+            "COMPLETED": [
+                {
+                    "SourceBackupVaultArn": f"arn:aws:backup:us-east-1:1:backup-vault:{self.VAULT}",
+                    "CompletionDate": dt(2026, 7, 14, 18, 0, 0),
+                },
+                {
+                    "SourceBackupVaultArn": f"arn:aws:backup:us-east-1:1:backup-vault:{self.VAULT}",
+                    "CompletionDate": dt(2026, 7, 15, 9, 0, 0),
+                },
+                {
+                    "SourceBackupVaultArn": "arn:aws:backup:us-east-1:1:backup-vault:other",
+                    "CompletionDate": dt(2026, 7, 15, 11, 0, 0),
+                },
+            ],
+            "FAILED": [
+                {
+                    "SourceBackupVaultArn": f"arn:aws:backup:us-east-1:1:backup-vault:{self.VAULT}"
+                },
+                {
+                    "SourceBackupVaultArn": "arn:aws:backup:us-east-1:1:backup-vault:other"
+                },
+                {"SourceBackupVaultArn": None},
+            ],
+        }
+        patches = [
+            mock.patch.object(status.datetime, "datetime", FrozenDatetime),
+            mock.patch.object(status, "backup_client", self.client),
+            mock.patch.object(status, "BACKUP_VAULT_NAME", self.VAULT),
+            mock.patch.object(status, "BACKUP_MODE", "cross_region"),
+            mock.patch.object(status, "BACKUP_SCHEDULE", "cron(0 5 * * ? *)"),
+            mock.patch.object(status, "BACKUP_RETENTION_DAYS", "14"),
+            mock.patch.object(status, "BACKUP_RESOURCE_COUNT", "2"),
+            mock.patch.object(status, "BACKUP_REMOTE_RETENTION_DAYS", ""),
+            mock.patch.object(status, "BACKUP_REGION", "us-west-2"),
+            mock.patch.object(status, "BACKUP_COPY_VAULT_ARN", self.COPY_ARN),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        patcher = mock.patch.object(
+            status,
+            "describe_destination_vault",
+            return_value={"Locked": False, "NumberOfRecoveryPoints": 3},
+        )
+        self.describe_destination = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def list_backup_jobs(self, **kwargs):
+        return {"BackupJobs": list(self.backup_jobs[kwargs["ByState"]])}
+
+    def list_copy_jobs(self, **kwargs):
+        return {"CopyJobs": list(self.copy_jobs[kwargs["ByState"]])}
+
+    def test_every_call_succeeds_with_a_copy_vault(self):
+        self.assertEqual(
+            status.backups(),
+            {
+                "mode": "cross_region",
+                "schedule": "cron(0 5 * * ? *)",
+                "retention_days": 14,
+                "resource_count": 2,
+                "remote_retention_days": None,
+                "local": {
+                    "name": self.VAULT,
+                    "region": "us-east-1",
+                    "recovery_points": 7,
+                    "locked": True,
+                },
+                "latest_backup": {"completed": "2026-07-15T06:00:00Z", "age_s": 21600},
+                "latest_copy": {"completed": "2026-07-15T09:00:00Z", "age_s": 10800},
+                "failed_jobs_7d": 3,
+                "destination": {
+                    "name": "offsite",
+                    "region": "us-west-2",
+                    "account_id": "123456789012",
+                    "locked": False,
+                    "recovery_points": 3,
+                },
+            },
+        )
+
+    def test_result_keys_keep_their_order(self):
+        self.assertEqual(
+            list(status.backups()),
+            [
+                "mode",
+                "schedule",
+                "retention_days",
+                "resource_count",
+                "remote_retention_days",
+                "local",
+                "latest_backup",
+                "latest_copy",
+                "failed_jobs_7d",
+                "destination",
+            ],
+        )
+
+    def test_job_listings_ask_for_the_expected_windows(self):
+        status.backups()
+        week_ago = self.NOW - datetime.timedelta(days=7)
+        self.client.list_backup_jobs.assert_any_call(
+            ByBackupVaultName=self.VAULT, ByState="COMPLETED"
+        )
+        self.client.list_backup_jobs.assert_any_call(
+            ByBackupVaultName=self.VAULT, ByState="FAILED", ByCreatedAfter=week_ago
+        )
+        self.client.list_copy_jobs.assert_any_call(
+            ByState="COMPLETED", ByCreatedAfter=self.NOW - datetime.timedelta(days=35)
+        )
+        self.client.list_copy_jobs.assert_any_call(
+            ByState="FAILED", ByCreatedAfter=week_ago
+        )
+
+    def test_one_failing_listing_degrades_only_its_own_piece(self):
+        self.client.list_copy_jobs.side_effect = lambda **kw: (
+            (_ for _ in ()).throw(RuntimeError("denied"))
+            if kw["ByState"] == "COMPLETED"
+            else self.list_copy_jobs(**kw)
+        )
+        result = status.backups()
+        self.assertEqual(result["copy_jobs_error"], "RuntimeError: denied")
+        self.assertNotIn("latest_copy", result)
+        self.assertEqual(result["latest_backup"]["completed"], "2026-07-15T06:00:00Z")
+        self.assertEqual(result["failed_jobs_7d"], 3)
+        self.assertEqual(result["destination"]["locked"], False)
+
+    def test_a_failing_failed_listing_replaces_the_count_with_its_error(self):
+        self.client.list_backup_jobs.side_effect = lambda **kw: (
+            (_ for _ in ()).throw(RuntimeError("throttled"))
+            if kw["ByState"] == "FAILED"
+            else self.list_backup_jobs(**kw)
+        )
+        result = status.backups()
+        self.assertEqual(result["failed_jobs_error"], "RuntimeError: throttled")
+        self.assertNotIn("failed_jobs_7d", result)
+        self.assertIn("latest_backup", result)
+
+    def test_describe_backup_vault_failure_reports_vault_error(self):
+        self.client.describe_backup_vault.side_effect = RuntimeError("no vault")
+        result = status.backups()
+        self.assertEqual(result["vault_error"], "RuntimeError: no vault")
+        self.assertNotIn("local", result)
+        self.assertEqual(result["latest_backup"]["completed"], "2026-07-15T06:00:00Z")
+        self.assertEqual(result["failed_jobs_7d"], 3)
+
+    def test_destination_failure_reports_error_without_a_lock_state(self):
+        self.describe_destination.side_effect = RuntimeError("assume failed")
+        result = status.backups()
+        self.assertEqual(
+            result["destination"],
+            {"name": "offsite", "region": "us-west-2", "account_id": "123456789012"},
+        )
+        self.assertEqual(result["destination_error"], "RuntimeError: assume failed")
+
+    def test_no_copy_vault_means_no_destination(self):
+        with mock.patch.object(status, "BACKUP_COPY_VAULT_ARN", ""):
+            result = status.backups()
+        self.describe_destination.assert_not_called()
+        self.assertNotIn("destination", result)
+        self.assertNotIn("destination_error", result)
+        self.assertEqual(result["failed_jobs_7d"], 3)
+
+    def test_no_completed_jobs_omit_the_latest_keys(self):
+        self.backup_jobs["COMPLETED"] = []
+        self.copy_jobs["COMPLETED"] = [self.copy_jobs["COMPLETED"][2]]
+        result = status.backups()
+        self.assertNotIn("latest_backup", result)
+        self.assertNotIn("latest_copy", result)

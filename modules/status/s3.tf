@@ -17,6 +17,27 @@ resource "aws_s3_bucket_public_access_block" "status_assets" {
   restrict_public_buckets = true
 }
 
+resource "aws_s3_bucket_versioning" "status_assets" {
+  bucket = aws_s3_bucket.status_assets.id
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+# SSE-S3, not a CMK: CloudFront reads through OAC without a KMS grant, and the
+# objects are the page shell every visitor downloads.
+#trivy:ignore:AWS-0132
+resource "aws_s3_bucket_server_side_encryption_configuration" "status_assets" {
+  bucket = aws_s3_bucket.status_assets.id
+
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
 # Scoped to the CloudFront service principal AND the consumer's distribution
 # ARN, so block_public_policy accepts the policy.
 data "aws_iam_policy_document" "status_assets_read" {

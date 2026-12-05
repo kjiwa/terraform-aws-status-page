@@ -30,13 +30,13 @@ variable "canary_enabled" {
 }
 
 variable "planned_causes" {
-  description = "Outage causes recorded as planned, which the status page leaves out of its uptime series. Any of rightsize, deploy, instance-refresh, capacity-change and backup. Empty counts every outage."
+  description = "Outage causes recorded as planned, which the status page leaves out of its uptime series. Any of rightsize, deploy, instance-refresh, capacity-change and backup. Null plans every one of them; empty counts every outage."
   type        = list(string)
-  default     = ["rightsize", "deploy", "instance-refresh", "capacity-change", "backup"]
+  default     = null
 
   validation {
-    condition     = alltrue([for cause in var.planned_causes : contains(["rightsize", "deploy", "instance-refresh", "capacity-change", "backup"], cause)])
-    error_message = "planned_causes may hold only rightsize, deploy, instance-refresh, capacity-change and backup, the causes the availability function can attribute as deliberate."
+    condition     = alltrue([for cause in coalesce(var.planned_causes, []) : contains(local.deliberate_causes, cause)])
+    error_message = "planned_causes may hold only ${join(", ", local.deliberate_causes)}, the causes the availability function can attribute as deliberate."
   }
 }
 
@@ -74,31 +74,24 @@ variable "codedeploy" {
   default = null
 }
 
-variable "last_rightsize_param" {
-  description = "Optional SSM parameter holding the rightsize watchdog's cause-attribution marker. Read by the availability Lambda."
-  type = object({
+variable "markers" {
+  description = "Optional SSM parameters holding the writers' cause-attribution markers, keyed rightsize, health_watchdog or backup_snapshot. Read by the availability Lambda."
+  type = map(object({
     name = string
     arn  = string
-  })
-  default = null
-}
+  }))
+  default  = {}
+  nullable = false
 
-variable "last_health_watchdog_param" {
-  description = "Optional SSM parameter holding the health watchdog's cause-attribution marker. Read by the availability Lambda."
-  type = object({
-    name = string
-    arn  = string
-  })
-  default = null
-}
+  validation {
+    condition     = alltrue([for key in keys(var.markers) : contains(["rightsize", "health_watchdog", "backup_snapshot"], key)])
+    error_message = "markers may be keyed only rightsize, health_watchdog and backup_snapshot, the markers the availability function reads."
+  }
 
-variable "last_backup_snapshot_param" {
-  description = "Optional SSM parameter holding the backup snapshot's cause-attribution marker. Read by the availability Lambda."
-  type = object({
-    name = string
-    arn  = string
-  })
-  default = null
+  validation {
+    condition     = alltrue([for marker in values(var.markers) : marker != null])
+    error_message = "A markers entry may not be null, because its name and ARN reach the function and its policy: omit the key of a marker nothing writes."
+  }
 }
 
 variable "alarm_publishers" {

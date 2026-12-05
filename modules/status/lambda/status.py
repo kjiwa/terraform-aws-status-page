@@ -48,25 +48,15 @@ Lambda zip. It provides:
    from CloudWatch/Logs with instance detail redacted -- see reliability(),
    incidents(), changes(), interruptions(), and public_response(). No plugin
    dependency, which is what lets it render while the app itself is down.
-   Matched against the raw path before the trailing-slash normalization
-   responsibility 2 uses, so <PATH_PREFIX>/public/ can never widen into it;
-   404s having made zero AWS calls when the feature is off.
+   Only the exact path <PATH_PREFIX>/public matches; <PATH_PREFIX>/public/
+   (trailing slash) is a 404. The feature flag is read inside public_response()
+   and an off flag returns 404 without an AWS call.
 
 reliability() is shared verbatim by responsibilities 2 and 3 (see RANGES):
-both routes ship the same five-range payload (24h/7d/30d/90d/1y), so the
-public and authenticated pages never disagree about uptime. 1y is also this
-design's practical ceiling, chosen short of the true one: CloudWatch retains
-1-hour-and-coarser metric rollups for 455 days (the tier every Period>=3600
-query here draws from), so this Lambda could in principle stretch to ~455
-days without new infrastructure, but 365 reads as an honest "a year of
-history" cut rather than an arbitrary one. Past 455 days CloudWatch has
-nothing left to query at any period; a genuinely multi-year range would need
-this Lambda to persist its own monthly rollups (S3 or DynamoDB) --
-deliberately not built, since a year of reliability history already makes
-the point this page exists to make. The series route's own SERIES_MAX_AGE_DAYS
-clamp uses this same 455-day ceiling for `end`, not the 365-day one -- a
-panned window still names a RANGES/CHART_RANGES span, but its *end* may
-legally sit anywhere CloudWatch still has data.
+both routes ship the same five ranges (24h/7d/30d/90d/1y), so the public and
+authenticated pages never disagree about uptime. CloudWatch keeps
+1-hour-and-coarser metric rollups for 455 days, which bounds the series
+route's `end` (SERIES_MAX_AGE_DAYS); the ranges themselves top out at 1y.
 """
 
 import collections
@@ -212,10 +202,9 @@ RANGES = {
 # the whole contract -- period_s == cell_s, which keeps bucket_series()
 # (last-wins, not averaging) usable unchanged, since a bucket must map to
 # exactly one CloudWatch datapoint. 30d/90d/1y share period_s=86400 and so
-# collapse to one shared GetMetricData call in both functions below (see
-# each function's query_cache closure), the same dedup idiom RANGES' query()
-# uses, keyed here by period_s alone since neither panel has a second axis
-# (RANGES' query_days) to key on.
+# collapse to one shared GetMetricData call in both functions below, the
+# same dedup idiom reliability() uses, keyed here by period_s alone since
+# neither panel has a second axis (RANGES' query_days) to key on.
 CHART_RANGES = {
     "24h": {"period_s": 1800, "cells": 48},  # unchanged resolution
     "7d": {"period_s": 3600, "cells": 168},
@@ -250,8 +239,7 @@ CHANGE_DOWNTIME_TIERS = ((60, 15), (300, 63))
 
 # Every AWS call this module makes goes through a client bound to this: the
 # botocore defaults (60s read / 60s connect, 3 attempts) let one stalled call
-# outlive the whole Lambda budget, which is how a single slow branch turned
-# into a 502 (see the module docstring's link to the CloudWatch evidence).
+# outlive the whole Lambda budget.
 BOTO_CONFIG = Config(
     connect_timeout=3, read_timeout=8, retries={"max_attempts": 2, "mode": "standard"}
 )
@@ -280,12 +268,44 @@ ce = (
     else None
 )
 
+
+class TtlCache:
+    """Warm-container cache: entries are fresh while now - stored_at < ttl_s,
+    and at most max_entries are kept, evicting the least recently used. Callers
+    pass the timestamp they took before the work, so an entry ages from then.
+    """
+
+    def __init__(self, ttl_s, max_entries=1):
+        self.ttl_s = ttl_s
+        self.max_entries = max_entries
+        self._entries = collections.OrderedDict()
+
+    def get(self, key=None, now=None):
+        entry = self._entries.get(key)
+        if entry is None:
+            return None
+        value, stored_at = entry
+        if (time.time() if now is None else now) - stored_at >= self.ttl_s:
+            return None
+        self._entries.move_to_end(key)
+        return value
+
+    def put(self, value, key=None, now=None):
+        self._entries[key] = (value, time.time() if now is None else now)
+        self._entries.move_to_end(key)
+        while len(self._entries) > self.max_entries:
+            self._entries.popitem(last=False)
+
+    def clear(self):
+        self._entries.clear()
+
+
 # Module-level (outside-handler) cache for the cost panel: Cost Explorer bills
 # $0.01/request, so a warm container reuses the last result for an hour rather
 # than re-billing every page load. Cold starts pay the $0.01 again; that's the
 # tradeoff of not paying for a database this page doesn't otherwise need.
 COST_CACHE_TTL_S = 60 * 60
-_cost_cache = {"data": None, "fetched_at": 0.0}
+_cost_cache = TtlCache(COST_CACHE_TTL_S)
 
 # Public payload cache-control. The split between the two matters for the
 # kill switch: flipping status.public_reliability off invalidates nothing at
@@ -298,33 +318,31 @@ _cost_cache = {"data": None, "fetched_at": 0.0}
 PUBLIC_CACHE_CONTROL_HEALTHY = "public, s-maxage=300, max-age=60"
 PUBLIC_CACHE_CONTROL_DEGRADED = "public, max-age=10"
 
-# Module-level warm cache for the public payload, mirroring _cost_cache above.
-# This is an abuse bound, not a cost optimization -- CloudFront already caps
-# origin fetches for this behavior at roughly one per regional edge cache per
-# s-maxage=300s window on the honest path, so this cache's job is bounding
-# what a flood that bypasses or races the edge cache can do to this Lambda's
-# concurrency and to the AWS
+# Module-level warm cache for the public payload. This is an abuse bound, not
+# a cost optimization -- CloudFront already caps origin fetches for this
+# behavior at roughly one per regional edge cache per s-maxage=300s window on
+# the honest path, so this cache's job is bounding what a flood that bypasses
+# or races the edge cache can do to this Lambda's concurrency and to the AWS
 # APIs behind it, not saving money on an already-cheap call.
 PUBLIC_CACHE_TTL_S = 60
-_public_cache = {"data": None, "fetched_at": 0.0}
+_public_cache = TtlCache(PUBLIC_CACHE_TTL_S)
 
-# Warm cache for the panel payload collect_status() assembles, mirroring
-# _cost_cache/_public_cache above. The panels are identical for every caller
-# (only caller_role differs, stitched on in data_response()), so a hit here
-# skips the whole fan-out. This is what makes the deadline in collect_status()
-# stop mattering in practice: most requests never reach it.
+# Warm cache for the panel payload collect_status() assembles. The panels are
+# identical for every caller (only caller_role differs, stitched on in
+# data_response()), so a hit here skips the whole fan-out. This is what makes
+# the deadline in collect_status() stop mattering in practice: most requests
+# never reach it.
 DATA_CACHE_TTL_S = 30
-_data_cache = {"data": None, "fetched_at": 0.0}
+_data_cache = TtlCache(DATA_CACHE_TTL_S)
 
 # CloudWatch's own retention ceiling for hourly-and-coarser rollups (see the
 # module docstring) -- the hard bound on how far `end` may reach back,
 # independent of any individual range's own window_days/RANGES entry.
 SERIES_MAX_AGE_DAYS = 455
 
-# A bounded LRU, not a TTL-only cache like _data_cache/_public_cache above:
-# a panned window's `end` is a distinct, immutable point in the past (unlike
-# the live payload, which is always "now"), so the natural cache key is
-# unbounded and must be capped by eviction, not just expiry. 8 entries is
+# Bounded by eviction as well as expiry: a panned window's `end` is a
+# distinct, immutable point in the past (unlike the live payload, which is
+# always "now"), so the natural cache key is unbounded. 8 entries is
 # enough to hold a few minutes of one operator scrubbing back and forth
 # without thrashing. 600s -- 20x DATA_CACHE_TTL_S -- because a completed
 # window's data never changes; the only thing that can invalidate an entry
@@ -332,7 +350,7 @@ SERIES_MAX_AGE_DAYS = 455
 # observed happen at the period_s granularities RANGES/CHART_RANGES use.
 SERIES_CACHE_TTL_S = 600
 SERIES_CACHE_MAX_ENTRIES = 8
-_series_cache = collections.OrderedDict()
+_series_cache = TtlCache(SERIES_CACHE_TTL_S, SERIES_CACHE_MAX_ENTRIES)
 
 
 def handler(event, context):
@@ -391,8 +409,8 @@ def data_response(headers, context):
         return err
 
     now_ts = time.time()
-    cached = _data_cache["data"]
-    if cached is not None and (now_ts - _data_cache["fetched_at"]) < DATA_CACHE_TTL_S:
+    cached = _data_cache.get(now=now_ts)
+    if cached is not None:
         panels = cached
     else:
         panels = collect_status(context)
@@ -400,8 +418,7 @@ def data_response(headers, context):
         # exactly the case where the next caller should get a fresh attempt,
         # not the same failure replayed for up to DATA_CACHE_TTL_S.
         if not is_degraded(panels):
-            _data_cache["data"] = panels
-            _data_cache["fetched_at"] = now_ts
+            _data_cache.put(panels, now=now_ts)
 
     data = {
         "caller_role": role,
@@ -410,6 +427,61 @@ def data_response(headers, context):
     }
     data.update(panels)
     return respond(200, data)
+
+
+class SeriesRequestError(Exception):
+    def __init__(self, status_code, message):
+        super().__init__(message)
+        self.status_code = status_code
+        self.message = message
+
+
+def parse_series_request(query, now):
+    """Validate a series query. Returns (panel function, panel name, range key,
+    end) or raises SeriesRequestError carrying the status and message.
+    """
+    panel_name = query.get("panel")
+    # (function, "is this panel's own toggle on") -- None means always on,
+    # matching collect_status()'s unconditional branches.
+    panel_funcs = {
+        "reliability": (reliability, True),
+        "host_metrics": (host_metrics, HOST_METRICS_ENABLED == "true"),
+        "bedrock": (bedrock, BEDROCK_ENABLED == "true"),
+    }
+    if panel_name not in panel_funcs:
+        raise SeriesRequestError(400, f"panel must be one of {sorted(panel_funcs)}")
+    fn, enabled = panel_funcs[panel_name]
+    if not enabled:
+        raise SeriesRequestError(404, "not found")
+
+    # Validated against RANGES, not CHART_RANGES, even for host_metrics/
+    # bedrock -- CHART_RANGES' own docstring declares the two share the
+    # same five keys by design, so one check covers all three panels.
+    range_key = query.get("range")
+    if range_key not in RANGES:
+        raise SeriesRequestError(400, f"range must be one of {list(RANGES)}")
+
+    end_raw = query.get("end")
+    if not end_raw:
+        raise SeriesRequestError(400, "end is required")
+    try:
+        end = datetime.datetime.fromisoformat(end_raw)
+        if end.tzinfo is None:
+            end = end.replace(tzinfo=datetime.UTC)
+        else:
+            end = end.astimezone(datetime.UTC)
+    except ValueError:
+        raise SeriesRequestError(
+            400, "end must be a valid ISO 8601 timestamp"
+        ) from None
+
+    if end > now:
+        raise SeriesRequestError(400, "end may not be in the future")
+    if end < now - datetime.timedelta(days=SERIES_MAX_AGE_DAYS):
+        raise SeriesRequestError(
+            400, f"end may not be more than {SERIES_MAX_AGE_DAYS} days in the past"
+        )
+    return fn, panel_name, range_key, end
 
 
 def series_response(headers, query):
@@ -422,63 +494,20 @@ def series_response(headers, query):
     if err is not None:
         return err
 
-    panel_name = query.get("panel")
-    # (function, "is this panel's own toggle on") -- None means always on,
-    # matching collect_status()'s unconditional branches.
-    panel_funcs = {
-        "reliability": (reliability, True),
-        "host_metrics": (host_metrics, HOST_METRICS_ENABLED == "true"),
-        "bedrock": (bedrock, BEDROCK_ENABLED == "true"),
-    }
-    if panel_name not in panel_funcs:
-        return respond(400, {"error": f"panel must be one of {sorted(panel_funcs)}"})
-    fn, enabled = panel_funcs[panel_name]
-    if not enabled:
-        return respond(404, {"error": "not found"})
-
-    # Validated against RANGES, not CHART_RANGES, even for host_metrics/
-    # bedrock -- CHART_RANGES' own docstring declares the two share the
-    # same five keys by design, so one check covers all three panels.
-    range_key = query.get("range")
-    if range_key not in RANGES:
-        return respond(400, {"error": f"range must be one of {list(RANGES)}"})
-
-    end_raw = query.get("end")
-    if not end_raw:
-        return respond(400, {"error": "end is required"})
     try:
-        end = datetime.datetime.fromisoformat(end_raw)
-        if end.tzinfo is None:
-            end = end.replace(tzinfo=datetime.UTC)
-        else:
-            end = end.astimezone(datetime.UTC)
-    except ValueError:
-        return respond(400, {"error": "end must be a valid ISO 8601 timestamp"})
-
-    now = datetime.datetime.now(datetime.UTC)
-    if end > now:
-        return respond(400, {"error": "end may not be in the future"})
-    if end < now - datetime.timedelta(days=SERIES_MAX_AGE_DAYS):
-        return respond(
-            400,
-            {
-                "error": f"end may not be more than {SERIES_MAX_AGE_DAYS} days in the past"
-            },
+        fn, panel_name, range_key, end = parse_series_request(
+            query, datetime.datetime.now(datetime.UTC)
         )
+    except SeriesRequestError as e:
+        return respond(e.status_code, {"error": e.message})
 
     cache_key = (panel_name, range_key, iso(end))
-    cached = _series_cache.get(cache_key)
     now_ts = time.time()
-    if cached is not None and (now_ts - cached["fetched_at"]) < SERIES_CACHE_TTL_S:
-        _series_cache.move_to_end(cache_key)
-        panel_data = cached["data"]
-    else:
+    panel_data = _series_cache.get(cache_key, now=now_ts)
+    if panel_data is None:
         panel_data = safe_section(f"series:{panel_name}", fn, end, [range_key])
         if not is_error(panel_data):
-            _series_cache[cache_key] = {"data": panel_data, "fetched_at": now_ts}
-            _series_cache.move_to_end(cache_key)
-            while len(_series_cache) > SERIES_CACHE_MAX_ENTRIES:
-                _series_cache.popitem(last=False)
+            _series_cache.put(panel_data, cache_key, now=now_ts)
 
     return respond(
         200,
@@ -632,11 +661,8 @@ def public_response(context):
         return respond(404, {"error": "not found"})
 
     now_ts = time.time()
-    cached = _public_cache["data"]
-    if (
-        cached is not None
-        and (now_ts - _public_cache["fetched_at"]) < PUBLIC_CACHE_TTL_S
-    ):
+    cached = _public_cache.get(now=now_ts)
+    if cached is not None:
         return respond(200, cached, cache_control=PUBLIC_CACHE_CONTROL_HEALTHY)
 
     # Same deadline-bounded pattern as collect_status(), and for the same
@@ -679,8 +705,7 @@ def public_response(context):
         # how long a transient AWS throttle stays visible to the public.
         return respond(200, payload, cache_control=PUBLIC_CACHE_CONTROL_DEGRADED)
 
-    _public_cache["data"] = payload
-    _public_cache["fetched_at"] = now_ts
+    _public_cache.put(payload, now=now_ts)
     return respond(200, payload, cache_control=PUBLIC_CACHE_CONTROL_HEALTHY)
 
 
@@ -758,6 +783,82 @@ def bucket_series(timestamps, values, strip_start, period_td, count):
     return series
 
 
+def reliability_query(now, period_s, query_days):
+    """One GetMetricData series for `query_days` ending at `now`. Floored to
+    period_s only -- *not* to a cell's own width, which would break the
+    (period_s, query_days) dedup (30d/90d/1y have different cell_s). Every
+    floored StartTime is a multiple of both 60 and 300, so CloudWatch's own
+    StartTime flooring (to the nearest multiple of Period) is a no-op for any
+    Period used here. The extra period of slack subtracted costs one datapoint
+    and makes a wrongly-gray leading cell structurally impossible (24h
+    otherwise has exactly zero margin when `now` falls exactly on the hour).
+    """
+    qstart = floor_utc(
+        now - datetime.timedelta(days=query_days), period_s
+    ) - datetime.timedelta(seconds=period_s)
+    return reliability_window(qstart, now, period_s)
+
+
+def reliability_range(spec, series, now, excl_windows):
+    """One RANGES entry's payload, shaped from its query's `series`."""
+    cell_s = spec["cell_s"]
+    # Cell boundaries are calendar-aligned, not query-aligned: epoch-
+    # flooring to a period longer than a day would land on whatever
+    # weekday 1970-01-01 was (a Thursday) rather than today, so `align`
+    # caps at one day and 1y's 7-day cells instead slide forward daily as
+    # day-anchored spans (see cell_label()).
+    align = min(cell_s, 86400)
+    strip_end = floor_utc(now, align) + datetime.timedelta(seconds=align)
+    strip_start = strip_end - spec["cells"] * datetime.timedelta(seconds=cell_s)
+    window_start = now - datetime.timedelta(days=spec["window_days"])
+    cells = grid_cells(series, strip_start, cell_s, spec["cells"])
+    # The tile's measurement floor: how many checks its own rolling
+    # window (window_days -- not the strip's cells * cell_s span, which
+    # for 1y is a day short of it; see the module docstring) is worth,
+    # scaled from grid_cells()'s own per-cell rate inference rather than
+    # a hardcoded cadence, so the figure the frontend puts in the tile's
+    # title attribute (e.g. "+/-0.0008% * 129,600 checks") stays truthful
+    # under any cadence. None when grid_cells() found no complete bucket
+    # to infer a rate from (a brand-new range), so the frontend omits the
+    # figure rather than claiming a false precision.
+    cell_rate = cells[0]["expected_samples"] if cells else None
+    checks = (
+        round(cell_rate * spec["window_days"] * 86400 / cell_s) if cell_rate else None
+    )
+    uptime = weighted_uptime(series, window_start, now, spec["period_s"])
+    # Same series, same window -- the only difference is that downtime
+    # falling inside a planned=true episode (a deploy, a rightsize
+    # replacement, ...; see availability.py's planned flag) is dropped
+    # from the ratio's denominator rather than counted as down (see
+    # weighted_uptime's docstring). Lets the status page show "what my
+    # uptime would be if planned maintenance didn't count against it" as
+    # one of two numbers the reader toggles between, without changing
+    # what "uptime" means.
+    uptime_excl_planned = weighted_uptime(
+        series, window_start, now, spec["period_s"], excl_windows
+    )
+    # Sample counts (the weighting the line above just used) stop here --
+    # they never enter the latency list, so the public route does not start
+    # disclosing traffic volume just because public_reliability is also on.
+    lat = latency_cells(series, strip_start, cell_s, spec["cells"])
+    return {
+        # weighted_uptime() itself returns full precision; rounding is
+        # deferred to here so it happens exactly once, at UPTIME_DECIMALS
+        # -- the same precision for every range, shipped once as `decimals`
+        # in the panel's payload rather than repeated per range.
+        "uptime": round(uptime, UPTIME_DECIMALS) if uptime is not None else None,
+        "uptime_excl_planned": round(uptime_excl_planned, UPTIME_DECIMALS)
+        if uptime_excl_planned is not None
+        else None,
+        "cells": cells,
+        "latency": {
+            "probe": [{"p50": b["p50"], "p90": b["p90"]} for b in lat],
+        },
+        "cell_s": cell_s,
+        "checks": checks,
+    }
+
+
 def reliability(now=None, keys=None, episode_log=None):
     """now/keys: the series route's hooks for panning a single range to a past
     `end` instead of the live edge (see the module docstring's responsibility
@@ -775,90 +876,21 @@ def reliability(now=None, keys=None, episode_log=None):
     excl_windows = planned_windows(days=excl_days, now=now, episode_log=episode_log)
 
     # Queries are deduplicated by (period_s, query_days): 30d/90d/1y all name
-    # the same pair in RANGES and so share the one GetMetricData call below
-    # rather than issuing three identical ones. Floored to period_s only --
-    # *not* to a cell's own width, which would break this dedup (30d/90d/1y
-    # have different cell_s but the same (period_s, query_days)). Every
-    # floored StartTime here is a multiple of both 60 and 300, so CloudWatch's
-    # own StartTime flooring (to the nearest multiple of Period) is a no-op
-    # regardless of which Period a given query uses -- this fix is safe
-    # rather than lucky. The extra period of slack subtracted below costs one
-    # datapoint and makes a wrongly-gray leading cell structurally
-    # impossible (24h otherwise has exactly zero margin when `now` falls
-    # exactly on the hour).
-    query_cache = {}
-
-    def query(period_s, query_days):
-        key = (period_s, query_days)
-        if key not in query_cache:
-            qstart = floor_utc(
-                now - datetime.timedelta(days=query_days), period_s
-            ) - datetime.timedelta(seconds=period_s)
-            query_cache[key] = reliability_window(qstart, now, period_s)
-        return query_cache[key]
-
-    ranges = {}
-    for key in keys:
-        spec = RANGES[key]
-        series = query(spec["period_s"], spec["query_days"])
-        cell_s = spec["cell_s"]
-        # Cell boundaries are calendar-aligned, not query-aligned: epoch-
-        # flooring to a period longer than a day would land on whatever
-        # weekday 1970-01-01 was (a Thursday) rather than today, so `align`
-        # caps at one day and 1y's 7-day cells instead slide forward daily as
-        # day-anchored spans (see cell_label()).
-        align = min(cell_s, 86400)
-        strip_end = floor_utc(now, align) + datetime.timedelta(seconds=align)
-        strip_start = strip_end - spec["cells"] * datetime.timedelta(seconds=cell_s)
-        window_start = now - datetime.timedelta(days=spec["window_days"])
-        cells = grid_cells(series, strip_start, cell_s, spec["cells"])
-        # The tile's measurement floor: how many checks its own rolling
-        # window (window_days -- not the strip's cells * cell_s span, which
-        # for 1y is a day short of it; see the module docstring) is worth,
-        # scaled from grid_cells()'s own per-cell rate inference rather than
-        # a hardcoded cadence, so the figure the frontend puts in the tile's
-        # title attribute (e.g. "+/-0.0008% * 129,600 checks") stays truthful
-        # under any cadence. None when grid_cells() found no complete bucket
-        # to infer a rate from (a brand-new range), so the frontend omits the
-        # figure rather than claiming a false precision.
-        cell_rate = cells[0]["expected_samples"] if cells else None
-        checks = (
-            round(cell_rate * spec["window_days"] * 86400 / cell_s)
-            if cell_rate
-            else None
+    # the same pair in RANGES and so share one GetMetricData call rather than
+    # issuing three identical ones.
+    query_args = dict.fromkeys(
+        (RANGES[k]["period_s"], RANGES[k]["query_days"]) for k in keys
+    )
+    series_by_query = {args: reliability_query(now, *args) for args in query_args}
+    ranges = {
+        key: reliability_range(
+            RANGES[key],
+            series_by_query[(RANGES[key]["period_s"], RANGES[key]["query_days"])],
+            now,
+            excl_windows,
         )
-        uptime = weighted_uptime(series, window_start, now, spec["period_s"])
-        # Same series, same window -- the only difference is that downtime
-        # falling inside a planned=true episode (a deploy, a rightsize
-        # replacement, ...; see availability.py's planned flag) is dropped
-        # from the ratio's denominator rather than counted as down (see
-        # weighted_uptime's docstring). Lets the status page show "what my
-        # uptime would be if planned maintenance didn't count against it" as
-        # one of two numbers the reader toggles between, without changing
-        # what "uptime" means.
-        uptime_excl_planned = weighted_uptime(
-            series, window_start, now, spec["period_s"], excl_windows
-        )
-        # Sample counts (the weighting the line above just used) stop here --
-        # they never enter the latency list, so the public route does not start
-        # disclosing traffic volume just because public_reliability is also on.
-        lat = latency_cells(series, strip_start, cell_s, spec["cells"])
-        ranges[key] = {
-            # weighted_uptime() itself returns full precision; rounding is
-            # deferred to here so it happens exactly once, at UPTIME_DECIMALS
-            # -- the same precision for every range, shipped once below
-            # rather than repeated per range.
-            "uptime": round(uptime, UPTIME_DECIMALS) if uptime is not None else None,
-            "uptime_excl_planned": round(uptime_excl_planned, UPTIME_DECIMALS)
-            if uptime_excl_planned is not None
-            else None,
-            "cells": cells,
-            "latency": {
-                "probe": [{"p50": b["p50"], "p90": b["p90"]} for b in lat],
-            },
-            "cell_s": cell_s,
-            "checks": checks,
-        }
+        for key in keys
+    }
 
     return {
         "ranges": ranges,
@@ -1197,7 +1229,7 @@ def reliability_window(start, end, period):
     LatencyMs rides along on the same call as SiteUp (two more
     MetricDataQueries, ReturnData still costing nothing extra) so latency
     arrives for free everywhere this function's result is already cached:
-    reliability()'s query_cache dedups by (period_s, query_days), and
+    reliability() dedups queries by (period_s, query_days), and
     30d/90d/1y already share one call for uptime, so they share it for
     latency too -- this is why merging Latency into Reliability adds zero
     GetMetricData calls.
@@ -1512,14 +1544,8 @@ def _az_from_resources(resources):
     return None
 
 
-def interruptions(
-    days=INCIDENTS_LOOKBACK_DAYS, now=None, spot_log=None, episode_log=None
-):
-    """Spot interruption warnings, newest first, from the EventBridge log."""
-    now = now or datetime.datetime.now(datetime.UTC)
-    spot_log = spot_log or LogRead(SPOT_INTERRUPTIONS_LOG_GROUP, now, days)
-    episode_log = episode_log or LogRead(EPISODES_LOG_GROUP, now, days)
-
+def split_spot_events(spot_log):
+    """(warning events, {instance id: marker}) from the Spot log's records."""
     raw_warnings = []
     markers = {}
     for _, event in spot_log.records():
@@ -1531,13 +1557,21 @@ def interruptions(
             raw_warnings.append(event)
         elif event.get("id") and not isinstance(event.get("detail"), dict):
             markers[event["id"]] = event
+    return raw_warnings, markers
 
-    episodes_by_old_id = {}
-    for ep in incidents(days, now, episode_log):
+
+def episodes_by_old_instance(episodes):
+    """{old instance id: (duration_s, old instance dict)}."""
+    by_old_id = {}
+    for ep in episodes:
         old = ep.get("old_instance")
         if isinstance(old, dict) and old.get("id"):
-            episodes_by_old_id[old["id"]] = (ep.get("duration_s"), old)
+            by_old_id[old["id"]] = (ep.get("duration_s"), old)
+    return by_old_id
 
+
+def warning_rows(raw_warnings, markers, episodes_by_old_id):
+    """One row per warning event, joined to its marker and replacement episode."""
     warnings = []
     for event in raw_warnings:
         iid = event["detail"]["instance-id"]
@@ -1560,7 +1594,13 @@ def interruptions(
                 "paired": False,
             }
         )
+    return warnings
 
+
+def mark_paired(warnings):
+    """Sort newest first and flag each warning within PAIR_WINDOW_S of a
+    neighbour.
+    """
     warnings.sort(key=lambda w: w["time"], reverse=True)
     times = [_try_ts(w["time"]) for w in warnings]
     for i, w in enumerate(warnings):
@@ -1575,8 +1615,20 @@ def interruptions(
             next_t is not None and abs((t - next_t).total_seconds()) <= PAIR_WINDOW_S
         ):
             w["paired"] = True
-
     return warnings
+
+
+def interruptions(
+    days=INCIDENTS_LOOKBACK_DAYS, now=None, spot_log=None, episode_log=None
+):
+    """Spot interruption warnings, newest first, from the EventBridge log."""
+    now = now or datetime.datetime.now(datetime.UTC)
+    spot_log = spot_log or LogRead(SPOT_INTERRUPTIONS_LOG_GROUP, now, days)
+    episode_log = episode_log or LogRead(EPISODES_LOG_GROUP, now, days)
+
+    raw_warnings, markers = split_spot_events(spot_log)
+    by_old_id = episodes_by_old_instance(incidents(days, now, episode_log))
+    return mark_paired(warning_rows(raw_warnings, markers, by_old_id))
 
 
 # --- host -----------------------------------------------------------------------
@@ -2050,9 +2102,8 @@ def s3_bucket_metrics(start, end):
 # --- backups --------------------------------------------------------------------------
 
 
-def backups():
-    now = datetime.datetime.now(datetime.UTC)
-    result = {
+def backup_settings():
+    return {
         "mode": BACKUP_MODE,
         "schedule": BACKUP_SCHEDULE,
         "retention_days": int(BACKUP_RETENTION_DAYS) if BACKUP_RETENTION_DAYS else None,
@@ -2062,126 +2113,134 @@ def backups():
         else None,
     }
 
+
+def local_vault_summary():
     try:
         vault = backup_client.describe_backup_vault(BackupVaultName=BACKUP_VAULT_NAME)
-        result["local"] = {
+    except Exception as e:
+        return {"vault_error": f"{type(e).__name__}: {e}"}
+    return {
+        "local": {
             "name": vault.get("BackupVaultName"),
             "region": backup_client.meta.region_name,
             "recovery_points": vault.get("NumberOfRecoveryPoints"),
             "locked": vault.get("Locked", False),
         }
-    except Exception as e:
-        result["vault_error"] = f"{type(e).__name__}: {e}"
+    }
 
+
+def copy_jobs_from_this_vault(**kwargs):
+    # ListCopyJobs is account-wide; keep the copies sourced from our vault.
+    return [
+        j
+        for j in backup_client.list_copy_jobs(**kwargs).get("CopyJobs", [])
+        if (j.get("SourceBackupVaultArn") or "").endswith(
+            f":backup-vault:{BACKUP_VAULT_NAME}"
+        )
+    ]
+
+
+def backup_job_tasks(now):
     week_ago = now - datetime.timedelta(days=7)
-
-    # Four job-listing calls, two of them account-wide ListCopyJobs scans (the
-    # module docstring's previous long pole) narrowed client-side to copies
-    # sourced from our vault. Run concurrently instead of serially; each keeps
-    # its own error handling below, so one failing still degrades only its own
-    # piece of the panel. describe_destination_vault (item 4) rides along as a
-    # fifth task at no extra wall time when a destination is configured.
     tasks = {
         "completed_backup": lambda: backup_client.list_backup_jobs(
             ByBackupVaultName=BACKUP_VAULT_NAME, ByState="COMPLETED"
         ).get("BackupJobs", []),
-        "completed_copy": lambda: [
-            j
-            for j in backup_client.list_copy_jobs(
-                ByState="COMPLETED", ByCreatedAfter=now - datetime.timedelta(days=35)
-            ).get("CopyJobs", [])
-            if (j.get("SourceBackupVaultArn") or "").endswith(
-                f":backup-vault:{BACKUP_VAULT_NAME}"
-            )
-        ],
+        "completed_copy": lambda: copy_jobs_from_this_vault(
+            ByState="COMPLETED", ByCreatedAfter=now - datetime.timedelta(days=35)
+        ),
         "failed_backup": lambda: backup_client.list_backup_jobs(
             ByBackupVaultName=BACKUP_VAULT_NAME,
             ByState="FAILED",
             ByCreatedAfter=week_ago,
         ).get("BackupJobs", []),
-        "failed_copy": lambda: [
-            j
-            for j in backup_client.list_copy_jobs(
-                ByState="FAILED", ByCreatedAfter=week_ago
-            ).get("CopyJobs", [])
-            if (j.get("SourceBackupVaultArn") or "").endswith(
-                f":backup-vault:{BACKUP_VAULT_NAME}"
-            )
-        ],
+        "failed_copy": lambda: copy_jobs_from_this_vault(
+            ByState="FAILED", ByCreatedAfter=week_ago
+        ),
     }
     if BACKUP_COPY_VAULT_ARN:
         tasks["destination"] = describe_destination_vault
+    return tasks
 
+
+def run_tasks(tasks):
+    """Run every task concurrently; each name maps to (value, None) or
+    (None, error string), so one failure degrades only its own piece.
+    """
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(tasks)) as pool:
         futures = {name: pool.submit(fn) for name, fn in tasks.items()}
-
-    def result_of(name):
+    outcomes = {}
+    for name, future in futures.items():
         try:
-            return futures[name].result(), None
+            outcomes[name] = (future.result(), None)
         except Exception as e:
-            return None, f"{type(e).__name__}: {e}"
+            outcomes[name] = (None, f"{type(e).__name__}: {e}")
+    return outcomes
 
-    completed_backup, err = result_of("completed_backup")
-    if err:
-        result["backup_jobs_error"] = err
-    elif completed_backup:
-        completed_backup.sort(
-            key=lambda j: (
-                j.get("CompletionDate")
-                or datetime.datetime.min.replace(tzinfo=datetime.UTC)
-            ),
-            reverse=True,
-        )
-        result["latest_backup"] = completion_summary(
-            completed_backup[0].get("CompletionDate")
-        )
 
-    completed_copy, err = result_of("completed_copy")
-    if err:
-        result["copy_jobs_error"] = err
-    elif completed_copy:
-        completed_copy.sort(
-            key=lambda j: (
-                j.get("CompletionDate")
-                or datetime.datetime.min.replace(tzinfo=datetime.UTC)
-            ),
-            reverse=True,
-        )
-        result["latest_copy"] = completion_summary(
-            completed_copy[0].get("CompletionDate")
-        )
+def latest_completion(jobs):
+    latest = max(
+        jobs,
+        key=lambda j: (
+            j.get("CompletionDate")
+            or datetime.datetime.min.replace(tzinfo=datetime.UTC)
+        ),
+    )
+    return completion_summary(latest.get("CompletionDate"))
+
+
+def destination_summary(outcome):
+    dest_vault, dest_err = outcome
+    # Name and account come from the ARN; region from BACKUP_REGION.
+    destination = {
+        "name": BACKUP_COPY_VAULT_ARN.rsplit(":", 1)[-1],
+        "region": BACKUP_REGION,
+        "account_id": BACKUP_COPY_VAULT_ARN.split(":")[4],
+    }
+    if dest_err:
+        # The panel must not assert a lock state it could not read.
+        return {"destination": destination, "destination_error": dest_err}
+    destination["locked"] = dest_vault.get("Locked", False)
+    destination["recovery_points"] = dest_vault.get("NumberOfRecoveryPoints")
+    return {"destination": destination}
+
+
+def backups():
+    now = datetime.datetime.now(datetime.UTC)
+    result = backup_settings()
+    result.update(local_vault_summary())
+
+    # Run concurrently: two of the four listings are account-wide ListCopyJobs
+    # scans. The destination read rides along when a destination is configured.
+    outcomes = run_tasks(backup_job_tasks(now))
+
+    for latest_key, task, error_key in (
+        ("latest_backup", "completed_backup", "backup_jobs_error"),
+        ("latest_copy", "completed_copy", "copy_jobs_error"),
+    ):
+        jobs, err = outcomes[task]
+        if err:
+            result[error_key] = err
+        elif jobs:
+            result[latest_key] = latest_completion(jobs)
 
     # A count, not a list: enough to flag a silently-stopped backup without
     # growing the response with job detail nobody reads from this panel.
-    failed_backup, backup_err = result_of("failed_backup")
-    failed_copy, copy_err = result_of("failed_copy")
+    failed_backup, backup_err = outcomes["failed_backup"]
+    failed_copy, copy_err = outcomes["failed_copy"]
     if backup_err or copy_err:
         result["failed_jobs_error"] = backup_err or copy_err
     else:
         result["failed_jobs_7d"] = len(failed_backup) + len(failed_copy)
 
-    if BACKUP_COPY_VAULT_ARN:
-        # Name and account come from the ARN; region from BACKUP_REGION.
-        result["destination"] = {
-            "name": BACKUP_COPY_VAULT_ARN.rsplit(":", 1)[-1],
-            "region": BACKUP_REGION,
-            "account_id": BACKUP_COPY_VAULT_ARN.split(":")[4],
-        }
-        dest_vault, dest_err = result_of("destination")
-        if dest_err:
-            # The panel must not assert a lock state it could not read.
-            result["destination_error"] = dest_err
-        else:
-            result["destination"]["locked"] = dest_vault.get("Locked", False)
-            result["destination"]["recovery_points"] = dest_vault.get(
-                "NumberOfRecoveryPoints"
-            )
+    if "destination" in outcomes:
+        result.update(destination_summary(outcomes["destination"]))
 
     return result
 
 
 def describe_destination_vault():
-    """DescribeBackupVault on the off-site destination vault (item 4).
+    """DescribeBackupVault on the off-site destination vault.
 
     Two paths, chosen by whether BACKUP_DEST_READER_ROLE_ARN is set:
     cross_region's destination is this same account in another region, read
@@ -2224,6 +2283,91 @@ def completion_summary(completed_at):
 # --- bedrock --------------------------------------------------------------------------
 
 
+def chart_strip_start(now, period_s, cells):
+    """Start of a `cells`-bucket strip of `period_s` buckets ending in the one
+    that contains `now`.
+    """
+    return floor_utc(now, period_s) - (cells - 1) * datetime.timedelta(seconds=period_s)
+
+
+def chart_query_start(now, period_s):
+    """StartTime for the one GetMetricData call that serves every CHART_RANGES
+    entry of this period_s: the longest strip, plus one period of slack. It is
+    floored to period_s, so CloudWatch's own flooring of StartTime to a
+    multiple of Period is a no-op (see reliability_query()) and the
+    exact-timestamp join in bucket_series() stays aligned.
+    """
+    max_cells = max(
+        spec["cells"] for spec in CHART_RANGES.values() if spec["period_s"] == period_s
+    )
+    return chart_strip_start(now, period_s, max_cells) - datetime.timedelta(
+        seconds=period_s
+    )
+
+
+def bedrock_query(now, period_s):
+    """Input and output token Sum series for one period_s, keyed by query Id."""
+    r = bedrock_cloudwatch.get_metric_data(
+        MetricDataQueries=[
+            {
+                "Id": "input",
+                "MetricStat": {
+                    "Metric": {
+                        "Namespace": "AWS/Bedrock",
+                        "MetricName": "InputTokenCount",
+                    },
+                    "Period": period_s,
+                    "Stat": "Sum",
+                },
+                "ReturnData": True,
+            },
+            {
+                "Id": "output",
+                "MetricStat": {
+                    "Metric": {
+                        "Namespace": "AWS/Bedrock",
+                        "MetricName": "OutputTokenCount",
+                    },
+                    "Period": period_s,
+                    "Stat": "Sum",
+                },
+                "ReturnData": True,
+            },
+        ],
+        StartTime=chart_query_start(now, period_s),
+        EndTime=now,
+        ScanBy="TimestampAscending",
+    )
+    return {res["Id"]: res for res in r["MetricDataResults"]}
+
+
+def bedrock_range(spec, results, now):
+    """One CHART_RANGES entry's input and output token arrays."""
+    period_td = datetime.timedelta(seconds=spec["period_s"])
+    strip_start = chart_strip_start(now, spec["period_s"], spec["cells"])
+
+    # Zero-fill, not gap: these are Sum-stat counters, and a bucket
+    # bucket_series() left None means CloudWatch returned no
+    # InputTokenCount/OutputTokenCount datapoint for that period, i.e.
+    # zero invocations -- unlike host_metrics()/latency_cells()'s
+    # gauges, where a missing datapoint means unmeasured and must stay
+    # a gap. Filling here also lets the chart draw a continuous line
+    # instead of isolated single-point segments.
+    def tokens(result):
+        return [
+            int(v) if v is not None else 0
+            for v in bucket_series(
+                result["Timestamps"],
+                result["Values"],
+                strip_start,
+                period_td,
+                spec["cells"],
+            )
+        ]
+
+    return {"input": tokens(results["input"]), "output": tokens(results["output"])}
+
+
 def bedrock(now=None, keys=None):
     """Per-CHART_RANGES Bedrock token series (oldest to newest, today/this-
     period inclusive), plus the configured model/region and the three static
@@ -2254,92 +2398,20 @@ def bedrock(now=None, keys=None):
     now = now or datetime.datetime.now(datetime.UTC)
     keys = keys or list(CHART_RANGES)
 
-    # Queries are deduplicated by period_s: 30d/90d/1y all name
-    # period_s=86400 in CHART_RANGES and so share one GetMetricData call,
-    # sized to the longest of the three (1y, 365 cells), rather than issuing
-    # three identical ones -- see reliability()'s query_cache for the same
-    # idiom.
-    query_cache = {}
-
-    def query(period_s):
-        if period_s not in query_cache:
-            max_cells = max(
-                spec["cells"]
-                for spec in CHART_RANGES.values()
-                if spec["period_s"] == period_s
-            )
-            period_td = datetime.timedelta(seconds=period_s)
-            strip_start = floor_utc(now, period_s) - (max_cells - 1) * period_td
-            r = bedrock_cloudwatch.get_metric_data(
-                MetricDataQueries=[
-                    {
-                        "Id": "input",
-                        "MetricStat": {
-                            "Metric": {
-                                "Namespace": "AWS/Bedrock",
-                                "MetricName": "InputTokenCount",
-                            },
-                            "Period": period_s,
-                            "Stat": "Sum",
-                        },
-                        "ReturnData": True,
-                    },
-                    {
-                        "Id": "output",
-                        "MetricStat": {
-                            "Metric": {
-                                "Namespace": "AWS/Bedrock",
-                                "MetricName": "OutputTokenCount",
-                            },
-                            "Period": period_s,
-                            "Stat": "Sum",
-                        },
-                        "ReturnData": True,
-                    },
-                ],
-                StartTime=strip_start - period_td,
-                EndTime=now,
-                ScanBy="TimestampAscending",
-            )
-            query_cache[period_s] = {res["Id"]: res for res in r["MetricDataResults"]}
-        return query_cache[period_s]
-
-    token_ranges = {}
-    for range_key in keys:
-        spec = CHART_RANGES[range_key]
-        period_s = spec["period_s"]
-        period_td = datetime.timedelta(seconds=period_s)
-        strip_start = floor_utc(now, period_s) - (spec["cells"] - 1) * period_td
-        results = query(period_s)
-        # Zero-fill, not gap: these are Sum-stat counters, and a bucket
-        # bucket_series() left None means CloudWatch returned no
-        # InputTokenCount/OutputTokenCount datapoint for that period, i.e.
-        # zero invocations -- unlike host_metrics()/latency_cells()'s
-        # gauges, where a missing datapoint means unmeasured and must stay
-        # a gap. Filling here also lets the chart draw a continuous line
-        # instead of isolated single-point segments.
-        token_ranges[range_key] = {
-            "input": [
-                int(v) if v is not None else 0
-                for v in bucket_series(
-                    results["input"]["Timestamps"],
-                    results["input"]["Values"],
-                    strip_start,
-                    period_td,
-                    spec["cells"],
-                )
-            ],
-            "output": [
-                int(v) if v is not None else 0
-                for v in bucket_series(
-                    results["output"]["Timestamps"],
-                    results["output"]["Values"],
-                    strip_start,
-                    period_td,
-                    spec["cells"],
-                )
-            ],
-        }
+    # Queries are deduplicated by period_s: 30d/90d/1y all name period_s=86400
+    # in CHART_RANGES and so share one GetMetricData call, sized to the
+    # longest of the three (1y, 365 cells), rather than issuing three
+    # identical ones.
+    results_by_period = {
+        period_s: bedrock_query(now, period_s)
+        for period_s in dict.fromkeys(CHART_RANGES[k]["period_s"] for k in keys)
+    }
+    token_ranges = {
+        key: bedrock_range(
+            CHART_RANGES[key], results_by_period[CHART_RANGES[key]["period_s"]], now
+        )
+        for key in keys
+    }
 
     return {
         "model_id": BEDROCK_MODEL_ID,
@@ -2358,11 +2430,9 @@ def bedrock(now=None, keys=None):
 
 def cost():
     now_ts = time.time()
-    if (
-        _cost_cache["data"] is not None
-        and (now_ts - _cost_cache["fetched_at"]) < COST_CACHE_TTL_S
-    ):
-        return _cost_cache["data"]
+    cached = _cost_cache.get(now=now_ts)
+    if cached is not None:
+        return cached
 
     today = datetime.datetime.now(datetime.UTC).date()
     start = today.replace(day=1)
@@ -2392,8 +2462,7 @@ def cost():
         "top_services": breakdown[:10],
         "budget_usd": float(MONTHLY_BUDGET_USD) if MONTHLY_BUDGET_USD else None,
     }
-    _cost_cache["data"] = result
-    _cost_cache["fetched_at"] = now_ts
+    _cost_cache.put(result, now=now_ts)
     return result
 
 
@@ -2457,15 +2526,64 @@ HOST_METRIC_SPECS = (
 )
 
 
+def host_metrics_query(now, period_s):
+    """Every HOST_METRIC_SPECS series for one period_s, keyed by metric key."""
+    r = cloudwatch.get_metric_data(
+        MetricDataQueries=[
+            {
+                "Id": key,
+                "MetricStat": {
+                    "Metric": {
+                        "Namespace": namespace,
+                        "MetricName": metric_name,
+                        "Dimensions": dims,
+                    },
+                    "Period": period_s,
+                    "Stat": "Average",
+                },
+                "ReturnData": True,
+            }
+            for key, namespace, metric_name, dims in HOST_METRIC_SPECS
+        ],
+        StartTime=chart_query_start(now, period_s),
+        EndTime=now,
+        ScanBy="TimestampAscending",
+    )
+    return {res["Id"]: res for res in r["MetricDataResults"]}
+
+
+def host_metric(key, keys, results_by_period, now):
+    """One metric's {"current", "ranges"} from the already-fetched results."""
+    ranges = {}
+    for range_key in keys:
+        spec = CHART_RANGES[range_key]
+        period_td = datetime.timedelta(seconds=spec["period_s"])
+        strip_start = chart_strip_start(now, spec["period_s"], spec["cells"])
+        res = results_by_period[spec["period_s"]][key]
+        ranges[range_key] = [
+            round(v, 1) if v is not None else None
+            for v in bucket_series(
+                res["Timestamps"], res["Values"], strip_start, period_td, spec["cells"]
+            )
+        ]
+    current = None
+    current_period_s = CHART_RANGES["24h"]["period_s"]
+    if current_period_s in results_by_period:
+        current_res = results_by_period[current_period_s][key]
+        by_ts = dict(zip(current_res["Timestamps"], current_res["Values"]))
+        newest_ts = (
+            max(current_res["Timestamps"]) if current_res["Timestamps"] else None
+        )
+        current = round(by_ts[newest_ts], 1) if newest_ts is not None else None
+    return {"current": current, "ranges": ranges}
+
+
 def host_metrics(now=None, keys=None):
     """Per-CHART_RANGES series for every HOST_METRIC_SPECS entry (CPU,
     memory, and disk -- either an integer percent or four byte series
     depending on VOLUME_METRICS_ENABLED). Queries are deduplicated by
-    period_s -- 30d/90d/1y all name period_s=86400 in CHART_RANGES and so
-    share one GetMetricData call, sized to the longest of the three (1y, 365
-    cells), rather than issuing three identical ones (see reliability()'s
-    query_cache for the same idiom) -- for 3 calls total
-    instead of 5.
+    period_s (30d/90d/1y share one call, sized to the longest), for 3 calls
+    total instead of 5.
 
     Each metric comes back as {"current": <newest value or None>, "ranges":
     {"24h": [...], "7d": [...], ...}} -- current is read off the 24h query's
@@ -2495,86 +2613,20 @@ def host_metrics(now=None, keys=None):
     entry at that period_s) and a panned single-range request has no caller
     for a "current" value: the frontend's series wiring reads only the panned
     `ranges[key]` and leaves every panel's live `current`/tile untouched.
-    keys=None (the data route's default) always includes "24h", so that response is unaffected.
+    keys=None (the data route's default) always includes "24h", so that
+    response is unaffected.
     """
     now = now or datetime.datetime.now(datetime.UTC)
     keys = keys or list(CHART_RANGES)
-    query_cache = {}
+    results_by_period = {
+        period_s: host_metrics_query(now, period_s)
+        for period_s in sorted({CHART_RANGES[k]["period_s"] for k in keys})
+    }
 
-    def query(period_s):
-        if period_s not in query_cache:
-            max_cells = max(
-                spec["cells"]
-                for spec in CHART_RANGES.values()
-                if spec["period_s"] == period_s
-            )
-            period_td = datetime.timedelta(seconds=period_s)
-            strip_start = floor_utc(now, period_s) - (max_cells - 1) * period_td
-            r = cloudwatch.get_metric_data(
-                MetricDataQueries=[
-                    {
-                        "Id": key,
-                        "MetricStat": {
-                            "Metric": {
-                                "Namespace": namespace,
-                                "MetricName": metric_name,
-                                "Dimensions": dims,
-                            },
-                            "Period": period_s,
-                            "Stat": "Average",
-                        },
-                        "ReturnData": True,
-                    }
-                    for key, namespace, metric_name, dims in HOST_METRIC_SPECS
-                ],
-                StartTime=strip_start - period_td,
-                EndTime=now,
-                ScanBy="TimestampAscending",
-            )
-            # StartTime above is floored to period_s, so CloudWatch's own
-            # flooring of StartTime to the nearest multiple of Period (same
-            # behavior reliability()'s query() comment
-            # documents) is a no-op here too -- this is the same class of
-            # bug fixed in d95f93d (unaligned StartTime vs. an
-            # exact-timestamp join), applied to this panel.
-            query_cache[period_s] = {res["Id"]: res for res in r["MetricDataResults"]}
-        return query_cache[period_s]
-
-    for period_s in sorted({CHART_RANGES[k]["period_s"] for k in keys}):
-        query(period_s)
-
-    current_period_s = CHART_RANGES["24h"]["period_s"]
     result = {}
     for key, _namespace, _metric_name, _dims in HOST_METRIC_SPECS:
         try:
-            ranges = {}
-            for range_key in keys:
-                spec = CHART_RANGES[range_key]
-                period_s = spec["period_s"]
-                period_td = datetime.timedelta(seconds=period_s)
-                strip_start = floor_utc(now, period_s) - (spec["cells"] - 1) * period_td
-                res = query(period_s)[key]
-                ranges[range_key] = [
-                    round(v, 1) if v is not None else None
-                    for v in bucket_series(
-                        res["Timestamps"],
-                        res["Values"],
-                        strip_start,
-                        period_td,
-                        spec["cells"],
-                    )
-                ]
-            current = None
-            if current_period_s in query_cache:
-                current_res = query(current_period_s)[key]
-                by_ts = dict(zip(current_res["Timestamps"], current_res["Values"]))
-                newest_ts = (
-                    max(current_res["Timestamps"])
-                    if current_res["Timestamps"]
-                    else None
-                )
-                current = round(by_ts[newest_ts], 1) if newest_ts is not None else None
-            result[key] = {"current": current, "ranges": ranges}
+            result[key] = host_metric(key, keys, results_by_period, now)
         except Exception as e:
             result[f"{key}_error"] = f"{type(e).__name__}: {e}"
     return result

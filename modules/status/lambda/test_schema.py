@@ -284,8 +284,14 @@ def stubbed_aws(**overrides):
         mock.patch.object(
             status, "BEDROCK_MODEL_ID", f"arn:aws:bedrock:us-east-1:{ACCOUNT}:model"
         ),
-        mock.patch.dict(status._data_cache, {"data": None, "fetched_at": 0.0}),
-        mock.patch.object(status, "_series_cache", status.collections.OrderedDict()),
+        mock.patch.object(
+            status, "_data_cache", status.TtlCache(status.DATA_CACHE_TTL_S)
+        ),
+        mock.patch.object(
+            status,
+            "_series_cache",
+            status.TtlCache(status.SERIES_CACHE_TTL_S, status.SERIES_CACHE_MAX_ENTRIES),
+        ),
     ]
     patches += [mock.patch.object(status, k, v) for k, v in overrides.items()]
     with contextlib.ExitStack() as stack:

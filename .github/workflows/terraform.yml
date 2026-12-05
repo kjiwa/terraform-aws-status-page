@@ -8,6 +8,7 @@ on:
       - '.terraform-version'
       - '.pre-commit-config.yaml'
       - '.github/workflows/terraform.yml'
+      - 'scripts/**'
   push:
     branches: [main]
     paths:
@@ -16,6 +17,7 @@ on:
       - '.terraform-version'
       - '.pre-commit-config.yaml'
       - '.github/workflows/terraform.yml'
+      - 'scripts/**'
   workflow_dispatch:
 
 permissions:
@@ -36,25 +38,4 @@ jobs:
         with:
           terraform_version: ${{ steps.tfver.outputs.version }}
           terraform_wrapper: false
-      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6
-        with:
-          tflint_version: v0.64.0
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ~/.tflint.d/plugins
-          key: tflint-${{ hashFiles('.tflint.hcl') }}
-          restore-keys: |
-            tflint-
-      - name: tflint init
-        run: tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl"
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: fmt, validate, tflint, test
-        run: |
-          terraform fmt -check -recursive
-          for module in modules/*/; do
-            terraform -chdir="$module" init -backend=false -input=false
-            terraform -chdir="$module" validate
-            tflint --config "$GITHUB_WORKSPACE/.tflint.hcl" --chdir "$module"
-            terraform -chdir="$module" test
-          done
+      - run: sh scripts/ci-modules.sh

@@ -6,15 +6,13 @@ Status: released; see CHANGELOG.md for the release history.
 
 ## Modules
 
-| Module | Purpose |
-|---|---|
-| `modules/availability` | Probe, episode and change recorder, alarms, Spot interruption capture |
-| `modules/host-alarms` | Backup-failure alert, disk alarms, availability dashboard and saved queries |
-| `modules/status` | Lambda JSON API, S3-hosted single-file shell, origin and behavior specs |
+- [`modules/availability`](modules/availability/README.md)
+- [`modules/host-alarms`](modules/host-alarms/README.md)
+- [`modules/status`](modules/status/README.md)
 
 ## Usage
 
-Pin a literal `?ref=vX.Y.Z`. Before 1.0 a minor release may break; release notes list the `moved` blocks consumers need.
+Pin the release commit with its tag as a comment: `source = "git::https://github.com/kjiwa/terraform-aws-status-page.git//modules/status?ref=<release commit SHA>" # vX.Y.Z`. Before 1.0 a minor release may break; release notes list the `moved` blocks consumers need.
 
 ## config.js theme
 
@@ -24,4 +22,10 @@ Pin a literal `?ref=vX.Y.Z`. Before 1.0 a minor release may break; release notes
 
 ```sh
 pre-commit run --all-files
+sh scripts/ci-modules.sh
+sh scripts/docs.sh
+pytest
+cd build/web && npm run check
 ```
+
+`sh scripts/ci-modules.sh` runs `terraform init`, `validate` and `test` in each module. `sh scripts/docs.sh` regenerates the module READMEs between their `BEGIN_TF_DOCS` markers; `--check` fails when they are stale.

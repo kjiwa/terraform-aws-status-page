@@ -1,8 +1,9 @@
 # Change log: every finished deployment and instance refresh reaches the
 # availability Lambda, which appends it to the `changes` stream (see
 # handle_deployment() and handle_instance_refresh() there). Only terminal
-# states are routed; the deployment rule exists only when var.codedeploy is set; deployments the ASG creates per launched instance are
-# recorded too, and the status page decides what to show.
+# states are routed, and the deployment rule exists only when var.codedeploy
+# is set. Deployments the ASG creates per launched instance are recorded too;
+# the status page decides what to show.
 
 resource "aws_cloudwatch_event_rule" "deployment_change" {
   count = var.codedeploy == null ? 0 : 1

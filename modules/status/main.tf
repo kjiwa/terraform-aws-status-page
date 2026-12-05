@@ -2,6 +2,7 @@
 # cloudfront.tf). lambda/status.py's docstring covers the code structure and the
 # plugin interface; the consumer owns the distribution.
 
+data "aws_partition" "current" {}
 data "aws_region" "current" {}
 data "aws_caller_identity" "current" {}
 
@@ -12,75 +13,50 @@ locals {
 
   plugin_files = fileset(var.plugin_dir, "*.py")
 
-  codedeploy = var.codedeploy == null ? {
-    app_name              = ""
-    deployment_group_name = ""
-    pipeline_name         = ""
-    ecr_repository_name   = ""
-    ecr_repository_arn    = ""
-    deliberate_creators   = []
-  } : var.codedeploy
-
-  backup = var.backup == null ? {
-    vault_name            = ""
-    mode                  = ""
-    schedule              = ""
-    retention_days        = 0
-    resource_count        = 0
-    remote_retention_days = 0
-    region                = ""
-    copy_vault_arn        = ""
-    dest_reader_role_arn  = ""
-  } : var.backup
-
-  bedrock = var.bedrock == null ? {
-    region             = ""
-    model_id           = ""
-    max_requests       = 0
-    max_tokens         = 0
-    max_context_length = 0
-  } : var.bedrock
-
-  # Keys set here win over var.plugin_environment in the merge below.
-  module_environment = {
+  # Each value is its input or null; module_environment is the one place null
+  # becomes the empty string the Lambda reads as unset. Keys set here win over
+  # var.plugin_environment in the merge below.
+  module_settings = {
     PATH_PREFIX                    = var.path_prefix
     NAME_PREFIX                    = var.name_prefix
     ASG_NAME                       = var.asg_name
-    CODEDEPLOY_APP_NAME            = local.codedeploy.app_name
-    CODEDEPLOY_DEPLOYMENT_GROUP    = local.codedeploy.deployment_group_name
-    DELIBERATE_DEPLOYMENT_CREATORS = join(",", local.codedeploy.deliberate_creators)
-    CODEPIPELINE_NAME              = local.codedeploy.pipeline_name
+    CODEDEPLOY_APP_NAME            = try(var.codedeploy.app_name, null)
+    CODEDEPLOY_DEPLOYMENT_GROUP    = try(var.codedeploy.deployment_group_name, null)
+    DELIBERATE_DEPLOYMENT_CREATORS = try(join(",", var.codedeploy.deliberate_creators), null)
+    CODEPIPELINE_NAME              = try(var.codedeploy.pipeline_name, null)
     SOURCE_REPO                    = var.source_repo
-    ECR_REPO_NAME                  = local.codedeploy.ecr_repository_name
+    ECR_REPO_NAME                  = try(var.codedeploy.ecr_repository_name, null)
     EBS_VOLUME_ID                  = var.ebs_volume_id
     STORAGE_BUCKET_NAME            = var.storage_bucket_name
-    BACKUP_VAULT_NAME              = local.backup.vault_name
-    BACKUP_MODE                    = local.backup.mode
-    BACKUP_SCHEDULE                = local.backup.schedule
-    BACKUP_RETENTION_DAYS          = var.backup == null ? "" : tostring(local.backup.retention_days)
-    BACKUP_RESOURCE_COUNT          = var.backup == null ? "" : tostring(local.backup.resource_count)
-    BACKUP_REMOTE_RETENTION_DAYS   = var.backup == null ? "" : tostring(local.backup.remote_retention_days)
-    BACKUP_REGION                  = local.backup.region
-    BACKUP_COPY_VAULT_ARN          = local.backup.copy_vault_arn
-    BACKUP_DEST_READER_ROLE_ARN    = local.backup.dest_reader_role_arn
-    SPOT_ENABLED                   = tostring(var.spot_enabled)
-    BEDROCK_ENABLED                = tostring(var.bedrock != null)
-    BEDROCK_REGION                 = local.bedrock.region
-    BEDROCK_MODEL_ID               = local.bedrock.model_id
-    BEDROCK_MAX_REQUESTS           = var.bedrock == null ? "" : local.bedrock.max_requests == null ? "" : tostring(local.bedrock.max_requests)
-    BEDROCK_MAX_TOKENS             = var.bedrock == null ? "" : local.bedrock.max_tokens == null ? "" : tostring(local.bedrock.max_tokens)
-    BEDROCK_MAX_CONTEXT_LENGTH     = var.bedrock == null ? "" : local.bedrock.max_context_length == null ? "" : tostring(local.bedrock.max_context_length)
+    BACKUP_VAULT_NAME              = try(var.backup.vault_name, null)
+    BACKUP_MODE                    = try(var.backup.mode, null)
+    BACKUP_SCHEDULE                = try(var.backup.schedule, null)
+    BACKUP_RETENTION_DAYS          = try(var.backup.retention_days, null)
+    BACKUP_RESOURCE_COUNT          = try(var.backup.resource_count, null)
+    BACKUP_REMOTE_RETENTION_DAYS   = try(var.backup.remote_retention_days, null)
+    BACKUP_REGION                  = try(var.backup.region, null)
+    BACKUP_COPY_VAULT_ARN          = try(var.backup.copy_vault_arn, null)
+    BACKUP_DEST_READER_ROLE_ARN    = try(var.backup.dest_reader_role_arn, null)
+    SPOT_ENABLED                   = var.spot_enabled
+    BEDROCK_ENABLED                = var.bedrock != null
+    BEDROCK_REGION                 = try(var.bedrock.region, null)
+    BEDROCK_MODEL_ID               = try(var.bedrock.model_id, null)
+    BEDROCK_MAX_REQUESTS           = try(var.bedrock.max_requests, null)
+    BEDROCK_MAX_TOKENS             = try(var.bedrock.max_tokens, null)
+    BEDROCK_MAX_CONTEXT_LENGTH     = try(var.bedrock.max_context_length, null)
     EPISODES_LOG_GROUP             = var.episodes_log_group
     EPISODES_LOG_STREAM            = local.episodes_log_stream
     CHANGES_LOG_STREAM             = local.changes_log_stream
     SPOT_INTERRUPTIONS_LOG_GROUP   = var.spot_interruptions_log_group
     SITEUP_METRIC_NAMESPACE        = var.siteup_metric_namespace
-    MONTHLY_BUDGET_USD             = var.cost == null ? "" : tostring(var.cost.monthly_budget_usd)
-    COST_ENABLED                   = tostring(var.cost != null)
-    HOST_METRICS_ENABLED           = tostring(var.host_metrics != null)
-    VOLUME_METRICS_ENABLED         = tostring(try(var.host_metrics.volume_metrics, false))
-    PUBLIC_RELIABILITY             = tostring(var.public_reliability)
+    MONTHLY_BUDGET_USD             = try(var.cost.monthly_budget_usd, null)
+    COST_ENABLED                   = var.cost != null
+    HOST_METRICS_ENABLED           = var.host_metrics != null
+    VOLUME_METRICS_ENABLED         = try(var.host_metrics.volume_metrics, false)
+    PUBLIC_RELIABILITY             = var.public_reliability
   }
+
+  module_environment = { for k, v in local.module_settings : k => v == null ? "" : tostring(v) }
 }
 
 # output_path lives outside lambda/ to avoid recursive packaging on re-apply.
