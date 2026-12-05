@@ -36,7 +36,6 @@ interface DiskMeter {
   usedPct: number;
   sizeGb: number;
   usedGb: number;
-  error?: string;
 }
 
 // m (host_metrics) is shared with Host.tsx -- merged in here only for the
@@ -51,7 +50,7 @@ function diskMeter(
   if (!m || 'error' in m) return null;
   const usedPct = m.disk_used_percent?.current;
   if (usedPct === null || usedPct === undefined || !sizeGb) return null;
-  return { usedPct, sizeGb, usedGb: sizeGb * (usedPct / 100), error: m.disk_used_percent_error };
+  return { usedPct, sizeGb, usedGb: sizeGb * (usedPct / 100) };
 }
 
 /** "<used> of <total> (<pct>%)" for one volume's byte pair -- null if that
@@ -358,11 +357,19 @@ function DiskPlot({ m, chart }: { m: HostMetrics; chart: DiskChart }) {
 
 function diskFailures(m: HostMetrics | null): Failure[] {
   return [
+    ['Disk usage', m?.disk_used_percent_error],
     ['Data disk usage', m?.disk_used_bytes_data_error],
     ['Data disk capacity', m?.disk_total_bytes_data_error],
     ['Root disk usage', m?.disk_used_bytes_root_error],
     ['Root disk capacity', m?.disk_total_bytes_root_error],
   ];
+}
+
+// Card level: a failure can be the reason the chart or meter is absent.
+function DiskErrors({ m }: { m: HostMetrics | PanelError | undefined }) {
+  if (!m) return null;
+  if ('error' in m) return <ErrNote label="Disk usage" message={m.error} />;
+  return <ErrNotes failures={diskFailures(m)} />;
 }
 
 function DiskUsedChart({
@@ -390,7 +397,6 @@ function DiskUsedChart({
       <div class={series.loading ? 'panning' : undefined} aria-busy={series.loading || undefined}>
         <DiskPlot m={m} chart={chart} />
       </div>
-      <ErrNotes failures={diskFailures(m)} />
     </div>
   );
 }
@@ -408,15 +414,21 @@ function DiskMeterBlock({ meter }: { meter: DiskMeter }) {
         fraction={meter.usedPct / 100}
         ariaLabel={`Disk used, ${meter.usedPct.toFixed(1)} percent of ${meter.sizeGb} gibibytes`}
       />
-      {meter.error && <ErrNote label="Disk usage" message={meter.error} />}
     </>
   );
 }
 
-function StorageError({ message }: { message: string }) {
+function StorageError({
+  message,
+  m,
+}: {
+  message: string;
+  m: HostMetrics | PanelError | undefined;
+}) {
   return (
     <Card title="Storage">
       <ErrNote message={message} />
+      <DiskErrors m={m} />
     </Card>
   );
 }
@@ -441,7 +453,7 @@ export function Storage({
   const chart = useDiskChart(byteMetrics);
 
   if (!d) return null;
-  if ('error' in d) return <StorageError message={d.error} />;
+  if ('error' in d) return <StorageError message={d.error} m={m} />;
 
   const dataVolume = d.volumes?.find((v) => v.role === 'data');
   const rootVolumes = d.volumes?.filter((v) => v.role === 'root') ?? [];
@@ -465,6 +477,7 @@ export function Storage({
         <DiskUsedChart m={byteMetrics} chart={chart} canPan={canPan} />
       )}
       {meter && <DiskMeterBlock meter={meter} />}
+      <DiskErrors m={m} />
     </Card>
   );
 }

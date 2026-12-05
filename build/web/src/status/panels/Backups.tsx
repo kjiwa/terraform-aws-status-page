@@ -26,64 +26,47 @@ function completedAt(comp: NonNullable<CompletionSummary>): KvValue {
 }
 
 function localBlock(d: BackupsData) {
-  if (!d.local) {
-    return (
-      <div>
-        <h4>Local</h4>
-        {d.vault_error ? (
-          <ErrNote label="Local vault" message={d.vault_error} />
-        ) : (
-          <p class="note">Not available.</p>
-        )}
-      </div>
-    );
-  }
   const loc = d.local;
   return (
     <div>
       <h4>Local</h4>
-      <Kv
-        pairs={[
-          ['Vault', loc.name],
-          ['Region', loc.region],
-          ['Recovery points', loc.recovery_points],
-          ['Lock', lockState(loc.locked)],
-          ['Retention', d.retention_days == null ? null : `${d.retention_days}d`],
-          ['Last completed', d.latest_backup ? completedAt(d.latest_backup) : null],
-        ]}
-      />
+      {loc && (
+        <Kv
+          pairs={[
+            ['Vault', loc.name],
+            ['Region', loc.region],
+            ['Recovery points', loc.recovery_points],
+            ['Lock', lockState(loc.locked)],
+            ['Retention', d.retention_days == null ? null : `${d.retention_days}d`],
+            ['Last completed', d.latest_backup ? completedAt(d.latest_backup) : null],
+          ]}
+        />
+      )}
+      {!loc && !d.vault_error && <p class="note">Not available.</p>}
+      {d.vault_error && <ErrNote label="Local vault" message={d.vault_error} />}
     </div>
   );
 }
 
-// A destination_error only ever accompanies an already-present
-// d.destination, so the two cases below are mutually exclusive: "not
-// configured" (no destination block at all) never needs to carry an error
-// of its own.
 function destinationBlock(d: BackupsData) {
-  if (!d.destination) {
-    return (
-      <div>
-        <h4>Off-site</h4>
-        <p class="note">Not configured.</p>
-      </div>
-    );
-  }
   const dest = d.destination;
   return (
     <div>
       <h4>Off-site</h4>
-      <Kv
-        pairs={[
-          ['Vault', dest.name],
-          ['Region', dest.region],
-          ['Account', dest.account_id],
-          ['Recovery points', dest.recovery_points],
-          ['Lock', lockState(dest.locked)],
-          ['Retention', d.remote_retention_days == null ? null : `${d.remote_retention_days}d`],
-          ['Last completed', d.latest_copy ? completedAt(d.latest_copy) : null],
-        ]}
-      />
+      {dest && (
+        <Kv
+          pairs={[
+            ['Vault', dest.name],
+            ['Region', dest.region],
+            ['Account', dest.account_id],
+            ['Recovery points', dest.recovery_points],
+            ['Lock', lockState(dest.locked)],
+            ['Retention', d.remote_retention_days == null ? null : `${d.remote_retention_days}d`],
+            ['Last completed', d.latest_copy ? completedAt(d.latest_copy) : null],
+          ]}
+        />
+      )}
+      {!dest && !d.destination_error && <p class="note">Not configured.</p>}
       {d.destination_error && <ErrNote label="Off-site vault" message={d.destination_error} />}
     </div>
   );

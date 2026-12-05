@@ -230,22 +230,22 @@ function Fleet({ capacity }: { capacity: HostData['capacity'] }) {
 // top-level error is -- it must not vanish silently just because
 // it's merged into a card that also has identity rows to show.
 function MetricsErrors({ m }: { m: HostMetrics | PanelError | undefined }) {
-  if (m && 'error' in m) return <ErrNote message={m.error} />;
+  if (m && 'error' in m) return <ErrNote label="CPU & memory" message={m.error} />;
   return <ErrNotes failures={metricFailures(m)} />;
 }
 
-function HostError({ message }: { message: string }) {
+/** The card without instance rows, which still reports the metrics it cannot draw. */
+function HostNotice({
+  m,
+  children,
+}: {
+  m: HostMetrics | PanelError | undefined;
+  children: ComponentChildren;
+}) {
   return (
     <Card title="Host">
-      <ErrNote message={message} />
-    </Card>
-  );
-}
-
-function HostEmpty() {
-  return (
-    <Card title="Host">
-      <p class="note">No running instance (environment asleep?).</p>
+      {children}
+      <MetricsErrors m={m} />
     </Card>
   );
 }
@@ -263,8 +263,20 @@ export function Host({
   const chart = useHostChart(metrics);
 
   if (!d) return null;
-  if ('error' in d) return <HostError message={d.error} />;
-  if (d.instances.length === 0) return <HostEmpty />;
+  if ('error' in d) {
+    return (
+      <HostNotice m={m}>
+        <ErrNote message={d.error} />
+      </HostNotice>
+    );
+  }
+  if (d.instances.length === 0) {
+    return (
+      <HostNotice m={m}>
+        <p class="note">No running instance (environment asleep?).</p>
+      </HostNotice>
+    );
+  }
 
   return (
     <Card title="Host">

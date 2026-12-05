@@ -123,7 +123,8 @@ export function Deployment({
   if (d && 'error' in d) {
     return (
       <Card title="Deployment">
-        <ErrNote message={d.error} />
+        <ErrNote label={image && 'Rollout'} message={d.error} />
+        {image && <div class="subgrid">{imageBlocks(image, repo, true)}</div>}
       </Card>
     );
   }
@@ -161,9 +162,7 @@ export function Deployment({
         {depBlock(sameDeployment ? 'Rollout · latest succeeded' : 'Rollout', d.latest, repo)}
         {!sameDeployment && depBlock('Rollout · latest succeeded', d.latest_succeeded, repo)}
       </div>
-      {!d.ecr_latest_image && d.ecr_error && (
-        <ErrNote label="Container image" message={d.ecr_error} />
-      )}
+      {d.ecr_error && <ErrNote label="Container image" message={d.ecr_error} />}
     </Card>
   );
 }
