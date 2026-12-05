@@ -1,5 +1,5 @@
 import { render } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { canSignIn, fetchStatusData, tryPublic, type PublicData } from './api';
 import { config } from './config';
 import type { GETStatusDataResponse } from '../generated/status-payload';
@@ -20,11 +20,10 @@ import { PanelBoundary } from './ui/PanelBoundary';
 import { Section } from './ui/Section';
 
 /**
- * Status application state machine. `#skeleton`, `#who`, and `#gate` are DOM
- * siblings of `#panels`, not descendants -- Preact's render() corrupts a
- * container that already holds foreign DOM, so this component owns them via
- * plain DOM calls/a second render() call in useEffects, and returns JSX only
- * for `#panels`' own content.
+ * Status application state machine. `#title`, `#skeleton`, `#who`, and `#gate`
+ * are outside `#panels` -- Preact's render() corrupts a container that already
+ * holds foreign DOM, so this component owns them via plain DOM calls/a second
+ * render() call in effects, and returns JSX only for `#panels`' own content.
  */
 
 type AppState =
@@ -102,8 +101,10 @@ function usePageState(): [AppState, () => void] {
 // Owns skeleton removal: the moment state transitions out of "loading",
 // remove #skeleton via a plain DOM call -- #skeleton is a dedicated sibling,
 // plainly removed, never touched by Preact's render().
+// Layout effects here and in useGate: the skeleton goes in the same paint that
+// shows the cards or the gate.
 function useSkeletonRemoval(phase: AppState['phase']): void {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (phase === 'loading') return;
     document.getElementById('skeleton')?.remove();
   }, [phase]);
@@ -125,19 +126,33 @@ function useWhoLine(state: AppState): void {
   }, [state]);
 }
 
-// #gate is a third sibling. Gate is one-shot in the original too: once
-// shown, "hidden" is never restored, and no other phase calls this --
-// so a second, independent render() call (plain 'preact', not a
-// preact/compat portal -- measured ~2.85 KB gzipped heavier for a
-// feature this doesn't need) is exactly as correct as a portal here and
-// costs nothing extra in the bundle.
-function useGate(state: AppState): void {
-  useEffect(() => {
-    if (state.phase !== 'public' && state.phase !== 'gate') return;
+// #gate is a third sibling, drawn by a second, independent render() call
+// (plain 'preact', not a preact/compat portal -- measured ~2.85 KB gzipped
+// heavier for a feature this doesn't need).
+function useGate(state: AppState, retry: () => void): void {
+  useLayoutEffect(() => {
     const gateEl = document.getElementById('gate');
     if (!gateEl) return;
-    render(<Gate kind={state.gate.kind} extra={state.gate.extra} />, gateEl);
-    gateEl.classList.remove('hidden');
+    const gate = state.phase === 'public' || state.phase === 'gate' ? state.gate : null;
+    render(gate && <Gate kind={gate.kind} extra={gate.extra} onRetry={retry} />, gateEl);
+    gateEl.classList.toggle('hidden', !gate);
+  }, [state, retry]);
+}
+
+function isErrorGate(state: AppState): boolean {
+  return state.phase === 'gate' && state.gate.kind === 'error';
+}
+
+// Focus goes to the page heading when loading ends, and when a retry removes
+// the error gate along with the button that held focus.
+function useTitleFocus(state: AppState): void {
+  const prevRef = useRef(state);
+  useEffect(() => {
+    const prev = prevRef.current;
+    prevRef.current = state;
+    const loaded = prev.phase === 'loading' && state.phase !== 'loading';
+    const retried = isErrorGate(prev) && !isErrorGate(state);
+    if (loaded || retried) document.getElementById('title')?.focus({ preventScroll: true });
   }, [state]);
 }
 
@@ -261,7 +276,8 @@ export function App() {
   const [state, retry] = usePageState();
   useSkeletonRemoval(state.phase);
   useWhoLine(state);
-  useGate(state);
+  useGate(state, retry);
+  useTitleFocus(state);
 
   if (state.phase === 'loading' || state.phase === 'gate') return null;
 

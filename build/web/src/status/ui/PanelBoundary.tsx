@@ -17,17 +17,16 @@ export function PanelBoundary({
   resetKey?: unknown;
   children?: ComponentChildren;
 }) {
-  const [error, reset] = useErrorBoundary() as [unknown, () => void];
+  const [error, reset] = useErrorBoundary((e) => console.error(e)) as [unknown, () => void];
   const seenRef = useRef(resetKey);
   useEffect(() => {
     if (error && seenRef.current !== resetKey) reset();
     seenRef.current = resetKey;
   }, [error, reset, resetKey]);
   if (!error) return <>{children}</>;
-  const reason = error instanceof Error ? error.message : 'unexpected error';
   return (
     <Card title={title}>
-      <ErrNote message={`Could not render this panel: ${reason}`} />
+      <ErrNote message="Could not render this panel." />
     </Card>
   );
 }

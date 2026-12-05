@@ -1,7 +1,7 @@
 import { createContext, type ComponentChildren } from 'preact';
 import { useContext } from 'preact/hooks';
 
-/** The page's data fetch, offered to any panel that reports a timed-out section. */
+/** The page's data fetch, offered to any panel that reports a section it could not load. */
 export const RetryContext = createContext<(() => void) | null>(null);
 
 export function Card({ title, children }: { title: string; children?: ComponentChildren }) {
@@ -13,14 +13,19 @@ export function Card({ title, children }: { title: string; children?: ComponentC
   );
 }
 
-const TIMED_OUT = 'timed out';
+/** Payload error codes; any other message prints as sent. */
+const SENTENCES = new Map([
+  ['timed out', "Didn't load in time."],
+  ['unavailable', "Couldn't load."],
+]);
 
 export function ErrNote({ message }: { message: string }) {
   const retry = useContext(RetryContext);
-  if (message !== TIMED_OUT || !retry) return <p class="err">{message}</p>;
+  const sentence = SENTENCES.get(message);
+  if (!sentence || !retry) return <p class="err">{message}</p>;
   return (
     <p class="err">
-      {"Didn't load in time. "}
+      {`${sentence} `}
       <button type="button" class="btn-retry" onClick={retry}>
         Retry
       </button>

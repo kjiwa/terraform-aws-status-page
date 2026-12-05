@@ -341,7 +341,7 @@ def test_real_data_response_validates_with_failed_app_section():
     ):
         body = _data_body()
     validate_payload(body)
-    assert body["app"] == {"release": {"error": "RuntimeError: boom"}}
+    assert body["app"] == {"release": {"error": "unavailable"}}
 
 
 def test_real_data_response_validates_with_no_app_sections():

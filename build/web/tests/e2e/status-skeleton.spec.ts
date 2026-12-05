@@ -85,6 +85,29 @@ test('the skeleton lays out identically to the loaded panels: same card-to-card 
   expect(Math.abs(skeletonGap - panelGap)).toBeLessThanOrEqual(1);
 });
 
+test('no frame holds the skeleton and a rendered card together', async ({ page, startStatus }) => {
+  const baseURL = await startStatus({
+    server: { toggles: ALL_TOGGLES_ON },
+    tokens: { access: 'e2e-access-token' },
+  });
+  // A MutationObserver callback runs between tasks, so it sees every DOM
+  // state a paint could.
+  await page.addInitScript(() => {
+    const seen = { cards: false, both: false };
+    Object.assign(window, { seen });
+    new MutationObserver(() => {
+      if (!document.querySelector('#panels .card')) return;
+      seen.cards = true;
+      if (document.querySelector('#skeleton')) seen.both = true;
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await page.goto(`${baseURL}/status`);
+  await expect(page.locator('#skeleton')).toHaveCount(0);
+
+  const seen = await page.evaluate(() => (window as unknown as { seen: unknown }).seen);
+  expect(seen).toEqual({ cards: true, both: false });
+});
+
 test('with JavaScript disabled, the skeleton still paints and no gate appears', async ({
   browser,
 }) => {

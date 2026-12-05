@@ -17,7 +17,7 @@
   </head>
   <body>
     <header>
-      <h1 id="title">Status</h1>
+      <h1 id="title" tabindex="-1">Status</h1>
       <p id="who"></p>
     </header>
 
@@ -100,7 +100,7 @@
 
       <!-- Preact mount root; starts empty. -->
       <div id="panels"></div>
-      <div id="gate" class="hidden"></div>
+      <div id="gate" class="hidden" role="status"></div>
       <div id="config-error" class="hidden" role="alert"></div>
     </main>
   </body>

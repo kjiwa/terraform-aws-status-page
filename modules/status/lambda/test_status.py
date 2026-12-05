@@ -1090,7 +1090,7 @@ class StorageTests(unittest.TestCase):
             result = status.storage({"i-main": "vol-root"})
 
         self.assertNotIn("volumes", result)
-        self.assertIn("Throttling", result["volume_error"])
+        self.assertEqual(result["volume_error"], "unavailable")
 
     def test_no_ebs_volume_id_reports_root_only_no_data_role(self):
         """EBS_VOLUME_ID empty: describe_volumes is called for the root volume
@@ -3532,7 +3532,7 @@ class AppSectionTests(unittest.TestCase):
 
         facts = {"title": "T", "rows": []}
         result = self.collect({"bad": broken, "good": lambda: facts})
-        self.assertEqual(result["app"]["bad"], {"error": "RuntimeError: boom"})
+        self.assertEqual(result["app"]["bad"], {"error": "unavailable"})
         self.assertEqual(result["app"]["good"], facts)
         self.assertEqual(result["incidents"], [])
 
@@ -3687,6 +3687,145 @@ class TtlCacheTests(unittest.TestCase):
         self.assertIsNone(cache.get("kb", now=2.0))
 
 
+class ExceptionTextTests(unittest.TestCase):
+    """No route sends exception text: the payload carries a code and the log
+    carries the detail.
+    """
+
+    MARKER = "marker-7f3a"
+
+    class FakeContext:
+        def get_remaining_time_in_millis(self):
+            return 10_000
+
+    class FailingClient:
+        meta = mock.Mock(region_name="us-east-1")
+
+        def __getattr__(self, name):
+            def call(*args, **kwargs):
+                raise RuntimeError(ExceptionTextTests.MARKER)
+
+            return call
+
+    CLIENTS = (
+        "cloudwatch",
+        "ec2",
+        "autoscaling",
+        "codedeploy",
+        "codepipeline",
+        "ecr",
+        "logs",
+        "backup_client",
+        "bedrock_cloudwatch",
+        "ce",
+    )
+
+    def setUp(self):
+        for cache in (
+            status._data_cache,
+            status._public_cache,
+            status._series_cache,
+            status._cost_cache,
+        ):
+            cache.clear()
+            self.addCleanup(cache.clear)
+        patches = [
+            mock.patch.object(status, name, self.FailingClient())
+            for name in self.CLIENTS
+        ]
+        patches += [
+            mock.patch.object(
+                status.boto3, "client", lambda *a, **k: self.FailingClient()
+            ),
+            mock.patch.object(plugin, "authenticate", return_value="owner"),
+            mock.patch.object(status, "BACKUP_VAULT_NAME", "vault-a"),
+            mock.patch.object(
+                status,
+                "BACKUP_COPY_VAULT_ARN",
+                "arn:aws:backup:us-west-2:123456789012:backup-vault:offsite",
+            ),
+            mock.patch.object(status, "BEDROCK_ENABLED", "true"),
+            mock.patch.object(status, "COST_ENABLED", "true"),
+            mock.patch.object(status, "HOST_METRICS_ENABLED", "true"),
+            mock.patch.object(status, "PUBLIC_RELIABILITY", "true"),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def bodies(self):
+        end = status.iso(datetime.datetime.now(UTC) - datetime.timedelta(days=1))
+        queries = {
+            panel: {"panel": panel, "range": "24h", "end": end}
+            for panel in ("reliability", "host_metrics", "bedrock")
+        }
+        routes = [("data", None), ("public", None)]
+        routes += [("series", query) for query in queries.values()]
+        for route, query in routes:
+            event = {
+                "rawPath": f"/status/{route}",
+                "headers": {},
+                "queryStringParameters": query,
+            }
+            response = status.handler(event, self.FakeContext())
+            label = f"{route}:{query['panel']}" if query else route
+            yield label, json.loads(response["body"])
+
+    def leaks(self, value, path):
+        if isinstance(value, dict):
+            for key, child in value.items():
+                yield from self.leaks(child, f"{path}.{key}")
+        elif isinstance(value, list):
+            for index, child in enumerate(value):
+                yield from self.leaks(child, f"{path}[{index}]")
+        elif isinstance(value, str) and (
+            self.MARKER in value or "RuntimeError" in value
+        ):
+            yield path
+
+    def assert_no_exception_text(self):
+        with mock.patch("builtins.print") as printed:
+            leaked = [
+                path
+                for label, body in self.bodies()
+                for path in self.leaks(body, label)
+            ]
+        self.assertEqual(leaked, [])
+        return [json.loads(c.args[0]) for c in printed.call_args_list]
+
+    def assert_logged(self, records, events):
+        detail = f"RuntimeError: {self.MARKER}"
+        logged = {key for r in records if detail in r.values() for key in r}
+        self.assertEqual(events - logged, set())
+
+    def test_every_client_failing_sends_no_exception_text(self):
+        records = self.assert_no_exception_text()
+        self.assert_logged(
+            records,
+            {
+                "volume_lookup_failed",
+                "backup_vault_failed",
+                "backup_task_failed",
+            },
+        )
+
+    def test_a_partial_failure_sends_no_exception_text(self):
+        codedeploy = mock.MagicMock()
+        codedeploy.list_deployments.return_value = {"deployments": ["d-1"]}
+        codedeploy.batch_get_deployments.return_value = {
+            "deploymentsInfo": [{"deploymentId": "d-1", "status": "Succeeded"}]
+        }
+        with (
+            mock.patch.object(status, "codedeploy", codedeploy),
+            mock.patch.object(status, "host_metrics_query", return_value={}),
+            mock.patch.object(
+                status, "host_metric", side_effect=RuntimeError(self.MARKER)
+            ),
+        ):
+            records = self.assert_no_exception_text()
+        self.assert_logged(records, {"ecr_lookup_failed", "host_metric_failed"})
+
+
 class BackupsTests(unittest.TestCase):
     NOW = dt(2026, 7, 15, 12, 0, 0)
     VAULT = "vault-a"
@@ -3839,7 +3978,7 @@ class BackupsTests(unittest.TestCase):
             else self.list_copy_jobs(**kw)
         )
         result = status.backups()
-        self.assertEqual(result["copy_jobs_error"], "RuntimeError: denied")
+        self.assertEqual(result["copy_jobs_error"], "unavailable")
         self.assertNotIn("latest_copy", result)
         self.assertEqual(result["latest_backup"]["completed"], "2026-07-15T06:00:00Z")
         self.assertEqual(result["failed_jobs_7d"], 3)
@@ -3852,14 +3991,14 @@ class BackupsTests(unittest.TestCase):
             else self.list_backup_jobs(**kw)
         )
         result = status.backups()
-        self.assertEqual(result["failed_jobs_error"], "RuntimeError: throttled")
+        self.assertEqual(result["failed_jobs_error"], "unavailable")
         self.assertNotIn("failed_jobs_7d", result)
         self.assertIn("latest_backup", result)
 
     def test_describe_backup_vault_failure_reports_vault_error(self):
         self.client.describe_backup_vault.side_effect = RuntimeError("no vault")
         result = status.backups()
-        self.assertEqual(result["vault_error"], "RuntimeError: no vault")
+        self.assertEqual(result["vault_error"], "unavailable")
         self.assertNotIn("local", result)
         self.assertEqual(result["latest_backup"]["completed"], "2026-07-15T06:00:00Z")
         self.assertEqual(result["failed_jobs_7d"], 3)
@@ -3871,7 +4010,7 @@ class BackupsTests(unittest.TestCase):
             result["destination"],
             {"name": "offsite", "region": "us-west-2", "account_id": "123456789012"},
         )
-        self.assertEqual(result["destination_error"], "RuntimeError: assume failed")
+        self.assertEqual(result["destination_error"], "unavailable")
 
     def test_no_copy_vault_means_no_destination(self):
         with mock.patch.object(status, "BACKUP_COPY_VAULT_ARN", ""):

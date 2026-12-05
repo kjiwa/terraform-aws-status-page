@@ -222,7 +222,8 @@
       ],
       "properties": {
         "error": {
-          "type": "string"
+          "type": "string",
+          "description": "A code (`timed out`, `unavailable`) or a sentence the panel wrote itself; never exception text."
         }
       }
     },

@@ -30,7 +30,7 @@ function localBlock(d: BackupsData) {
     return (
       <div>
         <h4>Local</h4>
-        <p class="note">{d.vault_error || 'Not available.'}</p>
+        {d.vault_error ? <ErrNote message={d.vault_error} /> : <p class="note">Not available.</p>}
       </div>
     );
   }

@@ -5,7 +5,8 @@
  * seeing public panels with the signin gate sitting below them rather than
  * replacing the page.
  */
-import { degradedPayload } from '../support/payload.ts';
+import type { Backups } from '../../src/generated/status-payload.d.ts';
+import { degradedPayload, payloadFor } from '../support/payload.ts';
 import { ALL_TOGGLES_ON } from '../support/shell.ts';
 import { expect, test } from './fixtures.ts';
 
@@ -80,6 +81,100 @@ test('a failed Retry keeps the panels on screen', async ({ page, startStatus }) 
   await expect(
     page.locator('.card', { has: page.locator('h3', { hasText: /^Reliability$/ }) }),
   ).toBeVisible();
+});
+
+test('an unavailable panel says so in a sentence and offers Retry', async ({
+  page,
+  startStatus,
+}) => {
+  const baseURL = await startStatus({
+    server: {
+      toggles: ALL_TOGGLES_ON,
+      firstDataOverride: { status: 200, body: degradedPayload(['incidents'], 'unavailable') },
+    },
+    tokens: { access: 'e2e-access-token' },
+  });
+  await page.goto(`${baseURL}/status`);
+
+  const card = page.locator('.card', { has: page.locator('h3', { hasText: /^Incidents$/ }) });
+  await expect(card.locator('.err')).toHaveText("Couldn't load. Retry");
+  await card.getByRole('button', { name: 'Retry' }).click();
+  await expect(card.locator('.err')).toHaveCount(0);
+});
+
+test('an unavailable backup vault and machine image get the same sentence', async ({
+  page,
+  startStatus,
+}) => {
+  const body = payloadFor(ALL_TOGGLES_ON);
+  const backups = body.backups as Backups;
+  delete backups.local;
+  backups.vault_error = 'unavailable';
+  body.image = { error: 'unavailable' };
+  const baseURL = await startStatus({
+    server: { toggles: ALL_TOGGLES_ON, dataOverride: { status: 200, body } },
+    tokens: { access: 'e2e-access-token' },
+  });
+  await page.goto(`${baseURL}/status`);
+
+  for (const title of ['Backups', 'Deployment']) {
+    const card = page.locator('.card', { has: page.locator('h3', { hasText: title }) });
+    await expect(card.locator('.err')).toHaveText("Couldn't load. Retry");
+  }
+});
+
+test('a first load ends with the page heading focused', async ({ page, startStatus }) => {
+  const baseURL = await startStatus({
+    server: { toggles: ALL_TOGGLES_ON },
+    tokens: { access: 'e2e-access-token' },
+  });
+  await page.goto(`${baseURL}/status`);
+
+  await expect(page.locator('#title')).toBeFocused();
+});
+
+test('the error gate offers Retry, which renders the panels and focuses the heading', async ({
+  page,
+  startStatus,
+}) => {
+  const baseURL = await startStatus({
+    server: {
+      toggles: ALL_TOGGLES_ON,
+      firstDataOverride: { status: 500, body: { error: 'boom' } },
+    },
+    tokens: { access: 'e2e-access-token' },
+  });
+  await page.goto(`${baseURL}/status`);
+
+  const gate = page.getByRole('status').and(page.locator('#gate'));
+  await expect(gate.locator('h2')).toHaveText("Couldn't load status");
+  await gate.getByRole('button', { name: 'Retry' }).click();
+
+  await expect(page.locator('#panels .card').first()).toBeVisible();
+  await expect(page.locator('#gate')).toBeHidden();
+  await expect(page.locator('#gate')).toBeEmpty();
+  await expect(page.locator('#title')).toBeFocused();
+});
+
+test('a Retry that answers 403 moves focus off the removed button to the heading', async ({
+  page,
+  startStatus,
+}) => {
+  const baseURL = await startStatus({
+    server: {
+      toggles: { ...ALL_TOGGLES_ON, public_reliability: false },
+      firstDataOverride: { status: 500, body: { error: 'boom' } },
+      dataOverride: { status: 403, body: { error: 'forbidden' } },
+    },
+    tokens: { access: 'e2e-access-token' },
+  });
+  await page.goto(`${baseURL}/status`);
+  await expect(page.locator('#title')).toBeFocused();
+
+  await page.locator('#gate').getByRole('button', { name: 'Retry' }).click();
+
+  await expect(page.locator('#gate h2')).toHaveText('Insufficient permissions');
+  await expect(page.locator('#title')).toBeFocused();
 });
 
 test('a non-timeout panel error has no Retry', async ({ page, startStatus }) => {

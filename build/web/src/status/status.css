@@ -138,6 +138,11 @@ a {
   text-decoration: none;
   font-size: var(--sp-text-md);
 }
+button.btn {
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
 #gate {
   text-align: center;
   padding: var(--sp-space-7) var(--sp-space-4);
@@ -303,6 +308,7 @@ a {
   color: var(--sp-on-secondary);
   border-color: var(--sp-secondary);
 }
+#title:focus-visible,
 .toggle-group button:focus-visible,
 details > summary:focus-visible,
 a:focus-visible,

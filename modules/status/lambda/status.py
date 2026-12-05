@@ -530,13 +530,21 @@ def series_response(headers, query):
 # --- data ---------------------------------------------------------------------
 
 
+# The payload carries a code, never exception text; the log carries the detail.
+UNAVAILABLE = "unavailable"
+
+
+def failure_detail(e):
+    return f"{type(e).__name__}: {e}"
+
+
 def safe_section(name, fn, *args):
     start = time.monotonic()
     try:
         return fn(*args)
     except Exception as e:  # one panel's AWS failure must not sink the page
-        print(json.dumps({"section_failed": name, "error": f"{type(e).__name__}: {e}"}))
-        return {"error": f"{type(e).__name__}: {e}"}
+        print(json.dumps({"section_failed": name, "error": failure_detail(e)}))
+        return {"error": UNAVAILABLE}
     finally:
         print(
             json.dumps(
@@ -698,12 +706,11 @@ def public_response(context):
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
 
-    # A raw exception string is fine on the operator page (safe_section's
-    # normal contract) but not here: this response can sit in CloudFront for
-    # minutes and be read by anyone, so any AWS-supplied detail is replaced
-    # with a fixed, uninformative message before it is ever cached or sent.
+    # This response can sit in CloudFront for minutes and be read by anyone, so
+    # every failure, including a panel's own message, is replaced before it is
+    # cached or sent.
     payload = {
-        name: {"error": "unavailable"}
+        name: {"error": UNAVAILABLE}
         if is_error(results[name])
         else redact(results[name])
         for name, (_, redact) in sections.items()
@@ -1009,7 +1016,7 @@ def episode_windows(days, now=None, episode_log=None):
     try:
         episodes = incidents(days, now, episode_log)
     except Exception as e:
-        print(json.dumps({"planned_windows_failed": f"{type(e).__name__}: {e}"}))
+        print(json.dumps({"planned_windows_failed": failure_detail(e)}))
         return []
     windows = []
     for ep in episodes:
@@ -1068,7 +1075,7 @@ def codedeploy_windows(days, now=None):
                     windows.append((d["createTime"], d["completeTime"]))
         return windows
     except Exception as e:
-        print(json.dumps({"codedeploy_windows_failed": f"{type(e).__name__}: {e}"}))
+        print(json.dumps({"codedeploy_windows_failed": failure_detail(e)}))
         return []
 
 
@@ -1749,7 +1756,7 @@ def target_image_ids():
         distinct = {tuple(sorted(spec.items())): spec for spec in specs}.values()
         ids = {template_image_id(spec) for spec in distinct}
     except Exception as e:
-        print(json.dumps({"launch_template_lookup_failed": f"{type(e).__name__}: {e}"}))
+        print(json.dumps({"launch_template_lookup_failed": failure_detail(e)}))
         return None
     if not ids or not all(i and i.startswith("ami-") for i in ids):
         return None
@@ -1805,7 +1812,7 @@ def describe_image(ami_id, architecture, img, targets, now):
             if source_images:
                 source_ami_description = source_images[0].get("Description")
         except Exception as e:
-            print(json.dumps({"source_ami_lookup_failed": f"{type(e).__name__}: {e}"}))
+            print(json.dumps({"source_ami_lookup_failed": failure_detail(e)}))
 
     return {
         "id": ami_id,
@@ -1892,7 +1899,8 @@ def deployment():
                 else None,
             }
     except Exception as e:  # ECR read is a bonus on top of the deployment info
-        result["ecr_error"] = f"{type(e).__name__}: {e}"
+        print(json.dumps({"ecr_lookup_failed": failure_detail(e)}))
+        result["ecr_error"] = UNAVAILABLE
 
     return result
 
@@ -1914,7 +1922,7 @@ def pipeline_commits():
             pipelineName=CODEPIPELINE_NAME, maxResults=100
         )["actionExecutionDetails"]
     except Exception as e:
-        print(json.dumps({"pipeline_commits_failed": f"{type(e).__name__}: {e}"}))
+        print(json.dumps({"pipeline_commits_failed": failure_detail(e)}))
         return {}
 
     by_execution = {}
@@ -2037,7 +2045,8 @@ def storage(root_volumes):
             )
         result["volumes"] = volumes
     except Exception as e:
-        result["volume_error"] = f"{type(e).__name__}: {e}"
+        print(json.dumps({"volume_lookup_failed": failure_detail(e)}))
+        result["volume_error"] = UNAVAILABLE
 
     if STORAGE_BUCKET_NAME:
         # Published once/day; look back 2 days so a just-missed publish still
@@ -2110,7 +2119,7 @@ def s3_bucket_metrics(start, end):
             count_values[0] if count_values else None,
         )
     except Exception as e:
-        print(json.dumps({"s3_metrics_failed": f"{type(e).__name__}: {e}"}))
+        print(json.dumps({"s3_metrics_failed": failure_detail(e)}))
         return None, None
 
 
@@ -2133,7 +2142,8 @@ def local_vault_summary():
     try:
         vault = backup_client.describe_backup_vault(BackupVaultName=BACKUP_VAULT_NAME)
     except Exception as e:
-        return {"vault_error": f"{type(e).__name__}: {e}"}
+        print(json.dumps({"backup_vault_failed": failure_detail(e)}))
+        return {"vault_error": UNAVAILABLE}
     return {
         "local": {
             "name": vault.get("BackupVaultName"),
@@ -2180,7 +2190,7 @@ def backup_job_tasks(now):
 
 def run_tasks(tasks):
     """Run every task concurrently; each name maps to (value, None) or
-    (None, error string), so one failure degrades only its own piece.
+    (None, UNAVAILABLE), so one failure degrades only its own piece.
     """
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(tasks)) as pool:
         futures = {name: pool.submit(fn) for name, fn in tasks.items()}
@@ -2189,7 +2199,8 @@ def run_tasks(tasks):
         try:
             outcomes[name] = (future.result(), None)
         except Exception as e:
-            outcomes[name] = (None, f"{type(e).__name__}: {e}")
+            print(json.dumps({"backup_task_failed": name, "error": failure_detail(e)}))
+            outcomes[name] = (None, UNAVAILABLE)
     return outcomes
 
 
@@ -2643,7 +2654,8 @@ def host_metrics(now=None, keys=None):
         try:
             result[key] = host_metric(key, keys, results_by_period, now)
         except Exception as e:
-            result[f"{key}_error"] = f"{type(e).__name__}: {e}"
+            print(json.dumps({"host_metric_failed": key, "error": failure_detail(e)}))
+            result[f"{key}_error"] = UNAVAILABLE
     return result
 
 

@@ -58,7 +58,7 @@ function imageBlock(img: Image | PanelError, repo: string | null, title: string 
     return (
       <div>
         {title && <h4>{title}</h4>}
-        <p class="note">{img.error}</p>
+        <ErrNote message={img.error} />
       </div>
     );
   }
