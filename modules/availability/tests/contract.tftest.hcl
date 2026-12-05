@@ -11,6 +11,12 @@ mock_provider "aws" {
     }
   }
 
+  mock_data "aws_partition" {
+    defaults = {
+      partition = "aws"
+    }
+  }
+
   mock_data "aws_region" {
     defaults = {
       region = "us-east-1"
@@ -213,4 +219,125 @@ run "alarm_rejects_more_datapoints_than_periods" {
   }
 
   expect_failures = [var.site_down_alarm]
+}
+
+run "markers_omitted_leaves_params_empty_and_no_statement" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      aws_lambda_function.availability.environment[0].variables["LAST_RIGHTSIZE_PARAM"] == "",
+      aws_lambda_function.availability.environment[0].variables["LAST_HEALTH_WATCHDOG_PARAM"] == "",
+      aws_lambda_function.availability.environment[0].variables["LAST_BACKUP_SNAPSHOT_PARAM"] == "",
+    ])
+    error_message = "Omitted markers must reach the function as empty parameter names"
+  }
+
+  assert {
+    condition     = !contains([for s in data.aws_iam_policy_document.availability.statement : s.sid], "Markers")
+    error_message = "No Markers statement without markers"
+  }
+}
+
+run "one_marker_reaches_env_and_policy" {
+  command = plan
+
+  variables {
+    markers = {
+      rightsize = {
+        name = "/example-site/rightsize/last"
+        arn  = "arn:aws:ssm:us-east-1:123456789012:parameter/example-site/rightsize/last"
+      }
+    }
+  }
+
+  assert {
+    condition = alltrue([
+      aws_lambda_function.availability.environment[0].variables["LAST_RIGHTSIZE_PARAM"] == "/example-site/rightsize/last",
+      aws_lambda_function.availability.environment[0].variables["LAST_HEALTH_WATCHDOG_PARAM"] == "",
+      aws_lambda_function.availability.environment[0].variables["LAST_BACKUP_SNAPSHOT_PARAM"] == "",
+    ])
+    error_message = "Only the supplied marker name may reach the function"
+  }
+
+  assert {
+    condition = [for s in data.aws_iam_policy_document.availability.statement : s.resources if s.sid == "Markers"][0] == toset([
+      "arn:aws:ssm:us-east-1:123456789012:parameter/example-site/rightsize/last",
+    ])
+    error_message = "The Markers statement must list only the supplied marker ARN"
+  }
+}
+
+run "markers_reject_unknown_key" {
+  command = plan
+
+  variables {
+    markers = {
+      nightly = { name = "/example-site/nightly", arn = "arn:aws:ssm:us-east-1:123456789012:parameter/example-site/nightly" }
+    }
+  }
+
+  expect_failures = [var.markers]
+}
+
+run "codedeploy_omitted_leaves_env_empty" {
+  command = plan
+
+  variables {
+    codedeploy = null
+  }
+
+  assert {
+    condition = alltrue([
+      aws_lambda_function.availability.environment[0].variables["CODEDEPLOY_DEPLOYMENT_GROUP"] == "",
+      aws_lambda_function.availability.environment[0].variables["DELIBERATE_DEPLOYMENT_CREATORS"] == "",
+    ])
+    error_message = "Omitted codedeploy must reach the function as empty values"
+  }
+}
+
+run "codedeploy_values_reach_env" {
+  command = plan
+
+  variables {
+    codedeploy = {
+      app_name              = "example-site"
+      deployment_group_name = "example-group"
+      deliberate_creators   = ["user", "CodeDeployRollback"]
+    }
+  }
+
+  assert {
+    condition = alltrue([
+      aws_lambda_function.availability.environment[0].variables["CODEDEPLOY_APP_NAME"] == "example-site",
+      aws_lambda_function.availability.environment[0].variables["CODEDEPLOY_DEPLOYMENT_GROUP"] == "example-group",
+      aws_lambda_function.availability.environment[0].variables["DELIBERATE_DEPLOYMENT_CREATORS"] == "user,CodeDeployRollback",
+    ])
+    error_message = "codedeploy values must reach the function"
+  }
+}
+
+run "planned_causes_null_means_every_deliberate_cause" {
+  command = plan
+
+  variables {
+    planned_causes = null
+  }
+
+  assert {
+    condition     = aws_lambda_function.availability.environment[0].variables["PLANNED_CAUSES"] == "rightsize,deploy,instance-refresh,capacity-change,backup"
+    error_message = "A null planned_causes must reach the function as every deliberate cause"
+  }
+}
+
+run "codedeploy_policy_grants_no_deployment_resource" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for r in flatten([for s in data.aws_iam_policy_document.availability.statement : tolist(s.resources) if s.sid == "CodeDeployReadOnly"]) :
+      !strcontains(r, ":deployment:")
+    ])
+    error_message = "CodeDeploy has no deployment resource type: the policy must name the deployment group only"
+  }
 }

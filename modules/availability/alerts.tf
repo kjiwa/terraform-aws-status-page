@@ -42,7 +42,7 @@ data "aws_iam_policy_document" "alerts_topic" {
       condition {
         test     = "ArnEquals"
         variable = "aws:SourceArn"
-        values   = [for n in var.alarm_publishers : "arn:aws:cloudwatch:${data.aws_region.current.region}:${local.account_id}:alarm:${n}"]
+        values   = [for n in var.alarm_publishers : "arn:${data.aws_partition.current.partition}:cloudwatch:${data.aws_region.current.region}:${local.account_id}:alarm:${n}"]
       }
     }
   }
@@ -64,10 +64,10 @@ resource "aws_sns_topic_subscription" "alerts_email" {
 # (default 2 of 3, which ignores a single-probe blip; 1 of 3 alarms on any
 # bad minute). Recovery needs evaluation_periods clean minutes. CloudWatch
 # ignores treat_missing_data while enough real datapoints exist in its
-# evaluation range, so a silent minute counts only because the heartbeat
-# backfill (or the canary) writes an explicit 0, so a silent
-# publisher alarms about 3 minutes after it stops (2 of lag, then the evaluation). Missing data is breaching
-# for the rest: a metric source that stops reporting is loud.
+# evaluation range, so a silent minute counts only because the canary or the
+# heartbeat backfill writes an explicit 0. A silent publisher alarms about 3
+# minutes after it stops: 2 of backfill lag, then the evaluation. Missing data
+# is breaching for the rest: a metric source that stops reporting is loud.
 resource "aws_cloudwatch_metric_alarm" "site_down" {
   alarm_name          = "${var.name_prefix}-site-down"
   alarm_description   = var.canary_enabled ? "Cannot reach https://${var.primary_domain}/." : "No SiteUp heartbeat from ${var.primary_domain}."

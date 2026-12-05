@@ -60,16 +60,7 @@ resource "aws_cloudfront_function" "status_rewrite" {
   runtime = "cloudfront-js-2.0"
   comment = "Serve ${local.shell_key_prefix}/index.html for ${var.path_prefix} and ${var.path_prefix}/"
   publish = true
-  code    = <<-JS
-    function handler(event) {
-      var request = event.request;
-      var uri = request.uri;
-      if (uri === '${var.path_prefix}' || uri === '${var.path_prefix}/') {
-        request.uri = '${var.path_prefix}/index.html';
-      }
-      return request;
-    }
-  JS
+  code    = templatefile("${path.module}/functions/index_rewrite.js", { path_prefix = var.path_prefix })
 }
 
 # Function URLs invoked through CloudFront OAC are authorized with

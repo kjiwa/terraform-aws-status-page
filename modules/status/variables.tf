@@ -12,8 +12,8 @@ variable "path_prefix" {
   type        = string
   default     = "/status"
   validation {
-    condition     = can(regex("^/[^/]+(/[^/]+)*$", var.path_prefix))
-    error_message = "path_prefix must start with exactly one slash, name at least one segment, and not end with a slash, for example /status."
+    condition     = can(regex("^/[A-Za-z0-9._~-]+(/[A-Za-z0-9._~-]+)*$", var.path_prefix))
+    error_message = "path_prefix must start with exactly one slash, name at least one segment of letters, digits, dot, underscore, tilde or hyphen, and not end with a slash, for example /status: the prefix is written into JavaScript and a path pattern, where any other character breaks or widens them."
   }
 }
 
@@ -85,9 +85,9 @@ variable "siteup_metric_namespace" {
 }
 
 variable "source_repo" {
-  description = "GitHub owner/repo id (not a URL) the deployment pipeline builds from, shown beside each deployment's commit; empty hides the link."
+  description = "GitHub owner/repo id (not a URL) the deployment pipeline builds from, shown beside each deployment's commit; null hides the link."
   type        = string
-  default     = ""
+  default     = null
 }
 
 variable "spot_enabled" {
@@ -103,15 +103,15 @@ variable "public_reliability" {
 }
 
 variable "ebs_volume_id" {
-  description = "EBS data volume ID read for the storage panel; empty omits the volume."
+  description = "EBS data volume ID read for the storage panel; null omits the volume."
   type        = string
-  default     = ""
+  default     = null
 }
 
 variable "storage_bucket_name" {
-  description = "S3 bucket whose BucketSizeBytes and NumberOfObjects metrics the storage panel reads; empty omits it."
+  description = "S3 bucket whose BucketSizeBytes and NumberOfObjects metrics the storage panel reads; null omits it."
   type        = string
-  default     = ""
+  default     = null
 }
 
 variable "codedeploy" {
@@ -131,14 +131,14 @@ variable "backup" {
   description = "AWS Backup facts for the backups panel (all reported as-is except vault_name and the ARNs, which scope IAM); null disables the panel and its IAM."
   type = object({
     vault_name            = string
-    mode                  = optional(string, "")
-    schedule              = optional(string, "")
-    retention_days        = optional(number, 0)
-    resource_count        = optional(number, 0)
-    remote_retention_days = optional(number, 0)
-    region                = optional(string, "")
-    copy_vault_arn        = optional(string, "")
-    dest_reader_role_arn  = optional(string, "")
+    mode                  = optional(string)
+    schedule              = optional(string)
+    retention_days        = optional(number)
+    resource_count        = optional(number)
+    remote_retention_days = optional(number)
+    region                = optional(string)
+    copy_vault_arn        = optional(string)
+    dest_reader_role_arn  = optional(string)
   })
   default = null
 }

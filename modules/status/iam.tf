@@ -54,10 +54,8 @@ data "aws_iam_policy_document" "status" {
     resources = ["*"]
   }
 
-  # ListDeployments is scopable to the deployment group; BatchGetDeployments is
-  # scoped by individual deployment (arn:...:deployment:<id>), and deployment
-  # IDs aren't known ahead of time, so that half is wildcarded within this
-  # account/region rather than opened up to "*".
+  # Both actions authorize against the deployment group (Service
+  # Authorization Reference, AWS CodeDeploy).
   dynamic "statement" {
     for_each = var.codedeploy != null ? [var.codedeploy] : []
     content {
@@ -68,8 +66,7 @@ data "aws_iam_policy_document" "status" {
         "codedeploy:BatchGetDeployments",
       ]
       resources = [
-        "arn:aws:codedeploy:${local.arn_scope}:deploymentgroup:${statement.value.app_name}/${statement.value.deployment_group_name}",
-        "arn:aws:codedeploy:${local.arn_scope}:deployment:*",
+        "arn:${data.aws_partition.current.partition}:codedeploy:${local.arn_scope}:deploymentgroup:${statement.value.app_name}/${statement.value.deployment_group_name}",
       ]
     }
   }
@@ -82,7 +79,7 @@ data "aws_iam_policy_document" "status" {
       sid       = "PipelineCommits"
       effect    = "Allow"
       actions   = ["codepipeline:ListActionExecutions"]
-      resources = ["arn:aws:codepipeline:${local.arn_scope}:${statement.value.pipeline_name}"]
+      resources = ["arn:${data.aws_partition.current.partition}:codepipeline:${local.arn_scope}:${statement.value.pipeline_name}"]
     }
   }
 
@@ -102,8 +99,8 @@ data "aws_iam_policy_document" "status" {
     effect  = "Allow"
     actions = ["logs:StartQuery", "logs:GetQueryResults"]
     resources = [
-      "arn:aws:logs:${local.arn_scope}:log-group:${var.episodes_log_group}:*",
-      "arn:aws:logs:${local.arn_scope}:log-group:${var.spot_interruptions_log_group}:*",
+      "arn:${data.aws_partition.current.partition}:logs:${local.arn_scope}:log-group:${var.episodes_log_group}:*",
+      "arn:${data.aws_partition.current.partition}:logs:${local.arn_scope}:log-group:${var.spot_interruptions_log_group}:*",
     ]
   }
 
@@ -140,14 +137,14 @@ data "aws_iam_policy_document" "status" {
       # below instead; AWS rejects cross-account vault reads regardless of an
       # IAM grant here.
       resources = concat(
-        ["arn:aws:backup:${local.arn_scope}:backup-vault:${statement.value.vault_name}"],
-        statement.value.copy_vault_arn != "" && statement.value.dest_reader_role_arn == "" ? [statement.value.copy_vault_arn] : [],
+        ["arn:${data.aws_partition.current.partition}:backup:${local.arn_scope}:backup-vault:${statement.value.vault_name}"],
+        statement.value.copy_vault_arn != null && statement.value.dest_reader_role_arn == null ? [statement.value.copy_vault_arn] : [],
       )
     }
   }
 
   dynamic "statement" {
-    for_each = try(var.backup.dest_reader_role_arn, "") != "" ? [var.backup.dest_reader_role_arn] : []
+    for_each = try(var.backup.dest_reader_role_arn, null) != null ? [var.backup.dest_reader_role_arn] : []
     content {
       sid       = "AssumeVaultReaderRole"
       effect    = "Allow"
