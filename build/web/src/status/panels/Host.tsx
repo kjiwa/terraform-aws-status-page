@@ -10,6 +10,8 @@ import {
   availableRanges,
   defaultSelected,
   relativeLabel,
+  specOf,
+  useRanges,
   windowAxisLabels,
   type RangeKey,
 } from '../ranges';
@@ -57,7 +59,7 @@ function useHostChart(m: HostMetrics | undefined) {
   // object is enough to know what's available.
   const ranges: Partial<Record<RangeKey, (number | null)[]>> =
     m?.cpu_percent?.ranges || m?.mem_used_percent?.ranges || {};
-  const available = availableRanges((key) => ranges[key] !== undefined);
+  const available = availableRanges(useRanges(), (key) => ranges[key] !== undefined);
   const [selected, setSelected] = useState<RangeKey | undefined>(() => defaultSelected(available));
   // <pathPrefix>/series?panel=host_metrics also feeds Storage's own chart (a
   // separate call there, with its own range/end -- the two surfaces pan
@@ -130,12 +132,13 @@ function hostKeyItems(
 
 function HostPlot({ m, chart }: { m: HostMetrics; chart: HostChart }) {
   const { selected: key, end, series, index, setIndex } = chart;
+  const specs = useRanges();
   const arrays = hostArrays(m, chart);
   const chartSeries = hostChartSeries(m, arrays);
   if (!key || chartSeries.length === 0) return null;
   const rangeCount = Math.max(arrays.cpu?.length ?? 0, arrays.mem?.length ?? 0);
   const echoedEnd = end !== null ? series.end : null;
-  const when = (i: number) => relativeLabel(key, i, rangeCount, echoedEnd);
+  const when = (i: number) => relativeLabel(specOf(specs, key), i, rangeCount, echoedEnd);
 
   return (
     <>

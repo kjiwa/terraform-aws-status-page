@@ -2981,6 +2981,7 @@ class PublicResponseTests(unittest.TestCase):
                         **change("2026-09-01T10:00:00Z"),
                         "down_s": 120,
                         "description": "x",
+                        "deliberate": True,
                     }
                 ],
             ),
@@ -3019,6 +3020,7 @@ class PublicResponseTests(unittest.TestCase):
                     "kind": "deploy",
                     "creator": "user",
                     "outcome": "succeeded",
+                    "deliberate": True,
                 }
             ],
         )

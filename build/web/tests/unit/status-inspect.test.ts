@@ -30,7 +30,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { indexFromPointer } from '../../src/status/inspect.ts';
-import { relativeLabel } from '../../src/status/ranges.ts';
+import { relativeLabel, specOf, type RangeKey } from '../../src/status/ranges.ts';
 import { mountStatus } from '../support/mount.ts';
 import { payloadFor } from '../support/payload.ts';
 import { ALL_TOGGLES_ON } from '../support/shell.ts';
@@ -83,26 +83,30 @@ describe('indexFromPointer', () => {
 });
 
 describe('relativeLabel', () => {
+  const { ranges } = payloadFor(ALL_TOGGLES_ON);
+  const label = (key: RangeKey, index: number, count: number) =>
+    relativeLabel(specOf(ranges, key), index, count);
+
   it('reads "now" for an empty range', () => {
-    expect(relativeLabel('24h', 0, 0)).toBe('now');
+    expect(label('24h', 0, 0)).toBe('now');
   });
 
   it('the most recent cell of a 24h range (48 cells, 1800s each) is ~15 minutes ago', () => {
     // cell 47 (the last of 48): ago = (48 - 1 - 47 + 0.5) * 1800s = 900s = 15m.
-    expect(relativeLabel('24h', 47, 48)).toBe('≈15m ago');
+    expect(label('24h', 47, 48)).toBe('≈15m ago');
   });
 
   it('the oldest cell of a 24h range is ~24 hours ago', () => {
     // cell 0: ago = (48 - 1 - 0 + 0.5) * 1800s = 47.5 * 1800s ≈ 23.75h.
-    expect(relativeLabel('24h', 0, 48)).toBe('≈24h ago');
+    expect(label('24h', 0, 48)).toBe('≈24h ago');
   });
 
   it('a 30d range (30 daily cells) reports whole days', () => {
     // cell 29 (last): ago = 0.5 * 86400s = 12h -> rounds to 0d, "now" branch
     // isn't hit (12h >= 60s and >= 60min), so it should read in hours.
-    expect(relativeLabel('30d', 29, 30)).toBe('≈12h ago');
+    expect(label('30d', 29, 30)).toBe('≈12h ago');
     // cell 0 (oldest): ago = 29.5 * 86400s ≈ 29.5d.
-    expect(relativeLabel('30d', 0, 30)).toBe('≈30d ago');
+    expect(label('30d', 0, 30)).toBe('≈30d ago');
   });
 });
 

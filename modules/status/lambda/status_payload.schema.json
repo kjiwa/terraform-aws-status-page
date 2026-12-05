@@ -9,6 +9,7 @@
     "caller_role",
     "source_repo",
     "spot_enabled",
+    "ranges",
     "reliability",
     "incidents",
     "changes",
@@ -33,6 +34,40 @@
     "spot_enabled": {
       "type": "boolean",
       "description": "SPOT_ENABLED env var: whether the fleet runs on Spot. Lets the Spot reclaims panel show before the first reclaim."
+    },
+    "ranges": {
+      "type": "array",
+      "description": "The page's time ranges in render order, from RANGES in status.py.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "window_s",
+          "cells",
+          "cell_s"
+        ],
+        "properties": {
+          "key": {
+            "$ref": "#/$defs/RangeKey"
+          },
+          "window_s": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The window the range's figures cover."
+          },
+          "cells": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Cells in the range's strip and grid."
+          },
+          "cell_s": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Width of one cell; cells * cell_s need not equal window_s."
+          }
+        }
+      }
     },
     "reliability": {
       "oneOf": [
@@ -415,7 +450,8 @@
         "outcome",
         "duration_s",
         "description",
-        "down_s"
+        "down_s",
+        "deliberate"
       ],
       "properties": {
         "at": {
@@ -467,6 +503,10 @@
             "null"
           ],
           "minimum": 0
+        },
+        "deliberate": {
+          "type": "boolean",
+          "description": "False for a deploy by a creator outside DELIBERATE_DEPLOYMENT_CREATORS; true otherwise."
         }
       }
     },

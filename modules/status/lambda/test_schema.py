@@ -101,7 +101,7 @@ def _metric_results(queries, end):
     return results
 
 
-def _log_rows(group):
+def _log_rows(group, creator):
     stamp = (datetime.datetime.now(UTC) - datetime.timedelta(days=1)).replace(
         tzinfo=None
     )
@@ -125,7 +125,7 @@ def _log_rows(group):
                     "at": ended,
                     "kind": "deploy",
                     "id": "d-1",
-                    "creator": "user",
+                    "creator": creator,
                     "outcome": "succeeded",
                     "duration_s": 120,
                     "description": None,
@@ -153,7 +153,8 @@ def _log_rows(group):
 
 
 class FakeLogs:
-    def __init__(self):
+    def __init__(self, creator="user"):
+        self.creator = creator
         self.groups = []
 
     def start_query(self, **kwargs):
@@ -161,7 +162,8 @@ class FakeLogs:
         return {"queryId": str(len(self.groups) - 1)}
 
     def get_query_results(self, queryId):
-        return {"status": "Complete", "results": _log_rows(self.groups[int(queryId)])}
+        rows = _log_rows(self.groups[int(queryId)], self.creator)
+        return {"status": "Complete", "results": rows}
 
 
 @contextlib.contextmanager
@@ -347,6 +349,44 @@ def test_real_data_response_validates_with_no_app_sections():
         body = _data_body()
     validate_payload(body)
     assert body["app"] == {}
+
+
+def _public_body():
+    with (
+        mock.patch.object(status, "PUBLIC_RELIABILITY", "true"),
+        mock.patch.object(
+            status, "_public_cache", status.TtlCache(status.PUBLIC_CACHE_TTL_S)
+        ),
+    ):
+        response = status.public_response(FakeContext())
+    assert response["statusCode"] == 200
+    return json.loads(response["body"])
+
+
+def test_both_routes_carry_the_ranges_in_render_order():
+    expected = [
+        {
+            "key": key,
+            "window_s": spec["window_days"] * 86400,
+            "cells": spec["cells"],
+            "cell_s": spec["cell_s"],
+        }
+        for key, spec in status.RANGES.items()
+    ]
+    with stubbed_aws():
+        data, public = _data_body(), _public_body()
+    assert data["ranges"] == expected
+    assert public["ranges"] == expected
+
+
+def test_both_routes_flag_a_deploy_by_a_configured_creator_as_deliberate():
+    creator = "release-bot"
+    with stubbed_aws(
+        DELIBERATE_DEPLOYMENT_CREATORS={creator}, logs=FakeLogs(creator=creator)
+    ):
+        data, public = _data_body(), _public_body()
+    assert [c["deliberate"] for c in data["changes"]] == [True]
+    assert [c["deliberate"] for c in public["changes"]] == [True]
 
 
 @pytest.mark.parametrize("panel", ["reliability", "host_metrics", "bedrock"])

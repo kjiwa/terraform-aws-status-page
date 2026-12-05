@@ -10,7 +10,13 @@ import { fmtDuration, fmtPct, fmtThreshold } from '../../shared/format';
 import { LineChart } from '../charts/LineChart';
 import { cellIncidents, incidentsText, medianRecovery, stripWindow } from '../events';
 import { useInspector, useResettableIndex } from '../inspect';
-import { availableRanges, defaultSelected, RANGE_ORDER, type RangeKey } from '../ranges';
+import {
+  availableRanges,
+  defaultSelected,
+  useRanges,
+  type RangeKey,
+  type RangeSpec,
+} from '../ranges';
 import { useSeries } from '../series';
 import { Card, ErrNote } from '../ui/Card';
 import { Inspector } from '../ui/Inspector';
@@ -126,11 +132,12 @@ function latencyValueText(p50: number | null | undefined, p90: number | null | u
 }
 
 function uptimeTiles(
+  specs: RangeSpec[],
   ranges: Partial<Record<RangeKey, ReliabilityRange>>,
   counting: 'all' | 'unplanned',
   decimals: ReliabilityData['decimals'],
 ): [string, string, string?][] {
-  return RANGE_ORDER.map((key) => {
+  return specs.map(({ key }) => {
     const rr = ranges[key];
     // The measurement floor is a property of the probe series, not of
     // which downtime the reader is counting, so it is the same either way.
@@ -324,7 +331,8 @@ function useReliabilityRange(d: ReliabilityData | PanelError | undefined) {
 
   const ranges: Partial<Record<RangeKey, ReliabilityRange>> =
     (d && !('error' in d) && d.ranges) || {};
-  const available = availableRanges((key) => !!ranges[key]);
+  const specs = useRanges();
+  const available = availableRanges(specs, (key) => !!ranges[key]);
   const [selected, setSelected] = useState<RangeKey | undefined>(() => defaultSelected(available));
   const series = useSeries<ReliabilityData>('reliability', selected, end);
   // Panning replaces only the strip/latency-chart data for `selected` --
@@ -333,7 +341,7 @@ function useReliabilityRange(d: ReliabilityData | PanelError | undefined) {
   const seriesR =
     series.data && !('error' in series.data) && selected ? series.data.ranges[selected] : undefined;
   const r = seriesR ?? (selected ? ranges[selected] : undefined);
-  return { ranges, available, selected, setSelected, end, setEnd, series, r };
+  return { specs, ranges, available, selected, setSelected, end, setEnd, series, r };
 }
 
 function ReliabilityError({ message }: { message: string }) {
@@ -356,7 +364,7 @@ export function Reliability({
   const [counting, setCounting] = useState<'all' | 'unplanned'>('all');
   // Read once at mount, as WindowNav does: render must not call the clock.
   const [mountedAtMs] = useState(() => Date.now());
-  const { ranges, available, selected, setSelected, end, setEnd, series, r } =
+  const { specs, ranges, available, selected, setSelected, end, setEnd, series, r } =
     useReliabilityRange(d);
 
   // Two independent scrub surfaces, computed before any early return (hook
@@ -382,7 +390,7 @@ export function Reliability({
         ariaLabel="Downtime counted"
       />
       <UptimeTiles
-        tiles={uptimeTiles(ranges, counting, d.decimals)}
+        tiles={uptimeTiles(specs, ranges, counting, d.decimals)}
         episodes={episodes}
         counting={counting}
         mountedAtMs={mountedAtMs}

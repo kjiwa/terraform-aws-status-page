@@ -2,6 +2,9 @@ import { fireEvent, render, screen } from '@testing-library/preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Episode } from '../../src/generated/status-payload.d.ts';
 import { Incidents } from '../../src/status/panels/Incidents.tsx';
+import { RangesContext } from '../../src/status/ranges.ts';
+import { payloadFor } from '../support/payload.ts';
+import { ALL_TOGGLES_ON } from '../support/shell.ts';
 
 afterEach(() => vi.useRealTimers());
 
@@ -21,7 +24,11 @@ describe('Incidents card clock', () => {
         paired: false,
       },
     ];
-    render(<Incidents d={episodes} interruptions={warnings} spotEnabled />);
+    render(
+      <RangesContext.Provider value={payloadFor(ALL_TOGGLES_ON).ranges}>
+        <Incidents d={episodes} interruptions={warnings} spotEnabled />
+      </RangesContext.Provider>,
+    );
     const reclaims = () => screen.getByText('Reclaim warnings').previousElementSibling?.textContent;
     expect(reclaims()).toBe('0');
 

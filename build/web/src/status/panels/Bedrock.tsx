@@ -12,6 +12,8 @@ import {
   availableRanges,
   defaultSelected,
   relativeLabel,
+  specOf,
+  useRanges,
   windowAxisLabels,
   type RangeKey,
 } from '../ranges';
@@ -52,7 +54,7 @@ function Model({ d }: { d: BedrockData }) {
 function useTokenChart(d: BedrockData | PanelError | undefined) {
   const ranges: Partial<Record<RangeKey, TokenSeries>> =
     (d && !('error' in d) && d.token_ranges) || {};
-  const available = availableRanges((key) => ranges[key] !== undefined);
+  const available = availableRanges(useRanges(), (key) => ranges[key] !== undefined);
   const [selected, setSelected] = useState<RangeKey | undefined>(() => defaultSelected(available));
   const [end, setEnd] = useState<string | null>(null);
   const series = useSeries<BedrockData>('bedrock', selected, end);
@@ -98,11 +100,12 @@ function TokenPlot({
   chart: TokenChart;
 }) {
   const { end, series, index, setIndex } = chart;
+  const spec = specOf(useRanges(), selected);
   const inputSum = sumTokens(r.input);
   const outputSum = sumTokens(r.output);
   const count = Math.max(r.input?.length ?? 0, r.output?.length ?? 0);
   const echoedEnd = end !== null ? series.end : null;
-  const when = (i: number) => relativeLabel(selected, i, count, echoedEnd);
+  const when = (i: number) => relativeLabel(spec, i, count, echoedEnd);
 
   function describeIndex(i: number): string {
     const inV = r.input?.[i];

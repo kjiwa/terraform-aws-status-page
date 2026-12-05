@@ -15,6 +15,8 @@ import {
   availableRanges,
   defaultSelected,
   relativeLabel,
+  specOf,
+  useRanges,
   windowAxisLabels,
   type RangeKey,
 } from '../ranges';
@@ -210,6 +212,7 @@ function useDiskChart(m: HostMetrics | undefined) {
   const totalRanges: HostMetricSeries['ranges'] | undefined =
     m?.disk_total_bytes_data?.ranges || m?.disk_total_bytes_root?.ranges || undefined;
   const available = availableRanges(
+    useRanges(),
     (key) => usedRanges?.[key] !== undefined && totalRanges?.[key] !== undefined,
   );
   const [selected, setSelected] = useState<RangeKey | undefined>(() => defaultSelected(available));
@@ -318,6 +321,7 @@ function describeDisk(arrays: DiskArrays, i: number, when: string): string {
 
 function DiskPlot({ m, chart }: { m: HostMetrics; chart: DiskChart }) {
   const { selected: key, end, series, index, setIndex } = chart;
+  const specs = useRanges();
   // Panning replaces only these two arrays -- the Used rows above and
   // every other Storage field keep reading the live `m`/`d` props, per the
   // parent plan's "Panel wiring" rule.
@@ -329,7 +333,7 @@ function DiskPlot({ m, chart }: { m: HostMetrics; chart: DiskChart }) {
   if (!key || chartSeries.length === 0) return null;
   const rangeCount = Math.max(arrays.dataPct?.length ?? 0, arrays.rootPct?.length ?? 0);
   const echoedEnd = end !== null ? series.end : null;
-  const when = (i: number) => relativeLabel(key, i, rangeCount, echoedEnd);
+  const when = (i: number) => relativeLabel(specOf(specs, key), i, rangeCount, echoedEnd);
 
   return (
     <>

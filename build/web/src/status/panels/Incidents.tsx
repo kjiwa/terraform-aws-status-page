@@ -10,7 +10,7 @@ import { fmtDate, fmtDay, fmtDuration, fmtPct, fmtStamp } from '../../shared/for
 import { BarChart, type BarBucket, type BarSeries } from '../charts/BarChart';
 import { CAUSE_CLASSES } from '../causes';
 import { cellLabel, incidentCounts } from '../events';
-import { DEFAULT_RANGE, gridFor, RANGE_ORDER, type RangeKey } from '../ranges';
+import { DEFAULT_RANGE, gridFor, specOf, useRanges, type RangeKey } from '../ranges';
 import {
   episodesIn,
   hasSpotActivity,
@@ -35,7 +35,7 @@ import { WindowNav } from '../ui/WindowNav';
 
 /**
  * Incidents and the Spot reclaims subsection, on the page's own time grid
- * (ranges.ts's RANGE_CELLS). The payload holds a year, so the range and its
+ * (the payload's `ranges`). The payload holds a year, so the range and its
  * panned end are card-local, client-side state: no refetch. `operator` adds
  * the views that need instance details the public route withholds.
  */
@@ -334,11 +334,12 @@ function IncidentsBody({
 }) {
   const [range, setRange] = useState<RangeKey>(DEFAULT_RANGE);
   const [end, setEnd] = useState<string | null>(null);
+  const ranges = useRanges();
   // Read on every render, not memoized: a page left open keeps its window.
   // eslint-disable-next-line react-hooks/purity
   const nowMs = Date.now();
 
-  const grid = gridFor(range, end === null ? nowMs : Date.parse(end));
+  const grid = gridFor(specOf(ranges, range), end === null ? nowMs : Date.parse(end));
   const data = spotData(d, interruptions);
   const episodes = episodesIn(data, grid);
   const s = incidentStats(episodes);
@@ -364,7 +365,7 @@ function IncidentsBody({
     <>
       <div class="range-scope" role="group" aria-label="Incident range">
         <RangeSelector
-          available={[...RANGE_ORDER]}
+          available={ranges.map((r) => r.key)}
           selected={range}
           onSelect={(v) => setRange(v as RangeKey)}
         />

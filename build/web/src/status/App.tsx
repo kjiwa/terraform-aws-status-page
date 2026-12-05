@@ -14,6 +14,7 @@ import { Host } from './panels/Host';
 import { Incidents } from './panels/Incidents';
 import { Reliability } from './panels/Reliability';
 import { Storage } from './panels/Storage';
+import { RangesContext } from './ranges';
 import { RetryContext } from './ui/Card';
 import { PanelBoundary } from './ui/PanelBoundary';
 import { Section } from './ui/Section';
@@ -266,11 +267,13 @@ export function App() {
 
   return (
     <RetryContext.Provider value={retry}>
-      {state.phase === 'public' ? (
-        <PublicPanels data={state.data} />
-      ) : (
-        <OperatorPanels data={state.data} />
-      )}
+      <RangesContext.Provider value={state.data.ranges}>
+        {state.phase === 'public' ? (
+          <PublicPanels data={state.data} />
+        ) : (
+          <OperatorPanels data={state.data} />
+        )}
+      </RangesContext.Provider>
     </RetryContext.Provider>
   );
 }

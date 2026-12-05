@@ -420,13 +420,25 @@ def data_response(headers, context):
         if not is_degraded(panels):
             _data_cache.put(panels, now=now_ts)
 
-    data = {
-        "caller_role": role,
-        "source_repo": SOURCE_REPO,
-        "spot_enabled": SPOT_ENABLED == "true",
-    }
+    data = {"caller_role": role, "source_repo": SOURCE_REPO, **shared_fields()}
     data.update(panels)
     return respond(200, data)
+
+
+def shared_fields():
+    """The top-level fields every caller of both routes gets."""
+    return {
+        "spot_enabled": SPOT_ENABLED == "true",
+        "ranges": [
+            {
+                "key": key,
+                "window_s": spec["window_days"] * 86400,
+                "cells": spec["cells"],
+                "cell_s": spec["cell_s"],
+            }
+            for key, spec in RANGES.items()
+        ],
+    }
 
 
 class SeriesRequestError(Exception):
@@ -696,7 +708,7 @@ def public_response(context):
         else redact(results[name])
         for name, (_, redact) in sections.items()
     }
-    payload["spot_enabled"] = SPOT_ENABLED == "true"
+    payload.update(shared_fields())
 
     if any(is_error(v) for v in payload.values()):
         # Never cache a degraded response, in the warm cache or at
@@ -737,7 +749,7 @@ def public_sections(episode_log, spot_log):
         ),
         "changes": (
             functools.partial(changes, episode_log=episode_log),
-            lambda items: keep_fields("at", "kind", "creator", "outcome")(
+            lambda items: keep_fields("at", "kind", "creator", "outcome", "deliberate")(
                 [c for c in items if is_deliberate_change(c)]
             ),
         ),
@@ -1431,9 +1443,10 @@ def incidents(days=INCIDENTS_LOOKBACK_DAYS, now=None, episode_log=None):
 
 def changes(days=INCIDENTS_LOOKBACK_DAYS, now=None, episode_log=None):
     """Deployments and instance refreshes recorded by the availability Lambda,
-    newest first, one per id, each with `down_s`: SiteUp downtime in seconds
-    measured over the change's [start - slack, at + slack] window, or None when
-    the window predates CloudWatch's 300 s retention or has no datapoints.
+    newest first, one per id, each with `deliberate` (is_deliberate_change())
+    and `down_s`: SiteUp downtime in seconds measured over the change's
+    [start - slack, at + slack] window, or None when the window predates
+    CloudWatch's 300 s retention or has no datapoints.
     Windowed on the record's own `at`; lines lacking `id` or `at` are skipped.
     """
     now = now or datetime.datetime.now(datetime.UTC)
@@ -1442,6 +1455,8 @@ def changes(days=INCIDENTS_LOOKBACK_DAYS, now=None, episode_log=None):
     records = episode_log.records(CHANGES_LOG_STREAM)
     complete = [(ts, c) for ts, c in records if c.get("id") and c.get("at")]
     recorded = [c for c in latest_per(complete, lambda c: c["id"]) if c["at"] >= cutoff]
+    for c in recorded:
+        c["deliberate"] = is_deliberate_change(c)
     attach_change_downtime(recorded, now)
     recorded.sort(key=lambda c: c["at"], reverse=True)
     return recorded
