@@ -472,12 +472,7 @@ dl.kv dt {
    identifier mid-character regardless of whether it needed to
    (ami-01e41e9cf2b29c21 rendered as ami-01e41e9cf2b29c21 / b). min-width: 0
    overrides the grid item's own default min-width: auto (content-based),
-   which Firefox honors over the grid track's minmax(0, ...) floor for a
-   white-space: nowrap descendant (Backups' Mode schedule span below) --
-   Chromium shrinks the column to its track width and lets overflow-wrap
-   do its job regardless; Firefox let the nowrap content force dd itself
-   wider than its track, inflating the whole page into horizontal scroll.
-   Confirmed against both engines (Firefox 153, Chromium) before and after. */
+   which Firefox honors over the grid track's minmax(0, ...) floor. */
 dl.kv dd {
   margin: 0;
   overflow-wrap: anywhere;
@@ -576,6 +571,15 @@ table.tbl td.wrap {
 .nowrap {
   white-space: nowrap;
   min-width: 0;
+}
+/* A phrase inside running text moves to the next line whole, and breaks only
+   when it is wider than the field. Table cells above keep nowrap: their
+   wrapper scrolls. */
+span.nowrap {
+  display: inline-block;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 /* Each group (see renderReliability()) is a .legend-group flex item:
    flex-wrap moves a whole group to the next line if it doesn't fit, rather

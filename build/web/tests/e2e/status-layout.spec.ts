@@ -170,17 +170,24 @@ test('every cost bar row child stays within its track at 320px', async ({ page, 
   expect(spills).toEqual([]);
 });
 
-test('no element is wider than its box at 320px', async ({ page, startStatus }) => {
-  await openOverflowing(page, startStatus);
+// Fonts differ between platforms; added letter spacing stands in for the widest.
+for (const spacing of ['normal', '1.5px']) {
+  test(`no element is wider than its box at 320px, letter spacing ${spacing}`, async ({
+    page,
+    startStatus,
+  }) => {
+    await openOverflowing(page, startStatus);
+    await page.addStyleTag({ content: `* { letter-spacing: ${spacing} !important; }` });
 
-  const wide = await page.evaluate(() => {
-    const out: string[] = [];
-    for (const el of document.querySelectorAll<HTMLElement>('#panels *')) {
-      if (!el.clientWidth || /auto|scroll/.test(getComputedStyle(el).overflowX)) continue;
-      const over = el.scrollWidth - el.clientWidth;
-      if (over > 1) out.push(`${el.tagName.toLowerCase()}.${el.className}: ${over}px`);
-    }
-    return out;
+    const wide = await page.evaluate(() => {
+      const out: string[] = [];
+      for (const el of document.querySelectorAll<HTMLElement>('#panels *')) {
+        if (!el.clientWidth || /auto|scroll/.test(getComputedStyle(el).overflowX)) continue;
+        const over = el.scrollWidth - el.clientWidth;
+        if (over > 1) out.push(`${el.tagName.toLowerCase()}.${el.className}: ${over}px`);
+      }
+      return out;
+    });
+    expect(wide).toEqual([]);
   });
-  expect(wide).toEqual([]);
-});
+}

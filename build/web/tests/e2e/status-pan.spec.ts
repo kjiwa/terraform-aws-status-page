@@ -202,7 +202,10 @@ for (const [title, metric, readout, label] of [
     // Soft, so a missing note is reported beside a wrong readout.
     await expect
       .soft(card.getByRole('slider'))
-      .toHaveAttribute('aria-valuetext', new RegExp(readout.replace(/[()]/g, '\\$&')));
+      .toHaveAttribute(
+        'aria-valuetext',
+        new RegExp(readout.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+      );
     await expect(card.locator('.err')).toHaveText(`${label}: Couldn't load. Retry`);
   });
 }

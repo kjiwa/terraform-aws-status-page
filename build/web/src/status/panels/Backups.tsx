@@ -98,9 +98,9 @@ export function Backups({ d }: { d: BackupsData | PanelError | undefined }) {
             // A <wbr> here wouldn't help: the cron string is full of
             // ordinary spaces, each already a valid break point, so the
             // browser's greedy line-breaking lands mid-schedule
-            // regardless. white-space: nowrap on the schedule span makes
-            // it one unbreakable unit; the plain space text node before it
-            // is the only point still allowed to wrap.
+            // regardless. The nowrap span keeps the schedule as one unit
+            // while it fits; the plain space text node before it is where
+            // the line wraps.
             <>
               {(d.mode || '—').replace(/_/g, '-')}
               {d.schedule && (
