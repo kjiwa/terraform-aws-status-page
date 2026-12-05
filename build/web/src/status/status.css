@@ -160,6 +160,7 @@ button.btn {
 #gate h2 {
   color: var(--sp-on-surface);
   font-size: var(--sp-text-xl);
+  margin-bottom: var(--sp-space-2);
 }
 .hidden {
   display: none !important;
@@ -268,6 +269,10 @@ button.btn {
   letter-spacing: 0.03em;
   margin-top: var(--sp-space-1);
 }
+/* A caption above the row it scopes. */
+.note + .stat-row {
+  margin-top: var(--sp-space-3);
+}
 .stat-row:last-child {
   margin-bottom: 0;
 }
@@ -319,7 +324,10 @@ button.btn {
   color: var(--sp-on-secondary);
   border-color: var(--sp-secondary);
 }
-#title:focus-visible,
+/* The page heading takes focus by script alone, so it draws no ring. */
+#title:focus {
+  outline: none;
+}
 .card > h3:focus-visible,
 .toggle-group button:focus-visible,
 details > summary:focus-visible,
