@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.14.1
+
+### Fixed
+
+- In forced-colors mode the app switcher underlined every app, not only the current one.
+
 ## v0.14.0
 
 ### Added

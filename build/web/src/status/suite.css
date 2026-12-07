@@ -89,6 +89,16 @@
   border-bottom-color: var(--sp-secondary);
   font-weight: 700;
 }
+
+/* Forced colors paint a transparent border, which would underline every link. */
+@media (forced-colors: active) {
+  .navlink {
+    border-bottom-color: Canvas;
+  }
+  .navlink[aria-current] {
+    border-bottom-color: Highlight;
+  }
+}
 .suite-menu {
   display: none;
   margin: 0;
