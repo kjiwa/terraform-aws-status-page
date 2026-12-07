@@ -1,3 +1,5 @@
+import { checkSuite, readSuite, type Suite } from './suite';
+
 export type Scheme = 'light' | 'dark';
 
 export const TOKEN_NAMES = [
@@ -17,6 +19,7 @@ export const TOKEN_NAMES = [
   'chart-3',
   'chart-2-tint',
   'chart-track',
+  'font',
 ] as const;
 
 export type TokenName = (typeof TOKEN_NAMES)[number];
@@ -36,6 +39,8 @@ export interface StatusConfig {
   signInUrl: string | null;
   disabledPanels: string[];
   theme: () => ThemeChoice;
+  suite: Suite | null;
+  currentApp: string | null;
 }
 
 declare global {
@@ -82,6 +87,7 @@ function validate(raw: Raw): string[] {
   checkFunction(raw, 'getToken', problems);
   checkFunction(raw, 'refreshToken', problems);
   checkFunction(raw, 'theme', problems);
+  checkSuite(raw, problems);
   if (typeof raw.getToken !== 'function' && typeof raw.tokenKey !== 'string') {
     problems.push('getToken (a function) or tokenKey (a string) is required.');
   }
@@ -116,6 +122,8 @@ function normalize(raw: Raw): StatusConfig {
       typeof raw.theme === 'function'
         ? (raw.theme as () => ThemeChoice)
         : () => ({ scheme: null, primary: null, tokens: null }),
+    suite: readSuite(raw.suite),
+    currentApp: (raw.current_app as string | undefined) ?? null,
   };
 }
 

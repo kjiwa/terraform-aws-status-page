@@ -4,6 +4,7 @@ import { applyTheme, onColor, safeTheme } from '../../src/shared/theme.ts';
 afterEach(() => {
   document.documentElement.removeAttribute('data-theme');
   document.documentElement.removeAttribute('style');
+  document.documentElement.removeAttribute('data-font');
 });
 
 /** WCAG 2 relative luminance of a six-digit hex color. */
@@ -123,5 +124,22 @@ describe('applyTheme', () => {
     expect(style.getPropertyValue('--sp-surface')).toBe('#303e4a');
     expect(style.getPropertyValue('--sp-secondary')).toBe('#77abd9');
     expect(style.getPropertyValue('--sp-on-secondary')).toBe('#ffffff');
+  });
+});
+
+describe('font token', () => {
+  const stack = '"Example Mono", ui-monospace, monospace';
+
+  it('is kept as a font-family value and set as --sp-font', () => {
+    const choice = safeTheme(() => ({ scheme: null, primary: null, tokens: { font: stack } }));
+    expect(choice.tokens).toEqual({ font: stack });
+    applyTheme(document.documentElement, choice);
+    expect(document.documentElement.style.getPropertyValue('--sp-font')).toBe(stack);
+    expect(document.documentElement.hasAttribute('data-font')).toBe(true);
+  });
+
+  it('is dropped when it is no font-family value', () => {
+    const tokens = { font: 'serif; color: red' };
+    expect(safeTheme(() => ({ scheme: null, primary: null, tokens })).tokens).toBeNull();
   });
 });

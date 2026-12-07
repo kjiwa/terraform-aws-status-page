@@ -16,7 +16,13 @@ Pin the release commit with its tag as a comment: `source = "git::https://github
 
 ## config.js theme
 
-`theme()` returns `{ scheme, primary, tokens }`; each may be `null` or omitted. `scheme` is `light` or `dark`. `primary` is a hex accent. `tokens` overrides individual colors by name (`surface`, `card`, `on-surface`, `muted`, `border`, `secondary`, `on-secondary`, `good`, `warn`, `bad`, `gray`, `chart-1`, `chart-2`, `chart-3`, `chart-2-tint`, `chart-track`) with any CSS color; unknown names and invalid colors are ignored. Tokens apply after `primary`, so `tokens.secondary` wins, and are not scheme-aware.
+`theme()` returns `{ scheme, primary, tokens }`; each may be `null` or omitted. `scheme` is `light` or `dark`. `primary` is a hex accent. `tokens` overrides individual colors by name (`surface`, `card`, `on-surface`, `muted`, `border`, `secondary`, `on-secondary`, `good`, `warn`, `bad`, `gray`, `chart-1`, `chart-2`, `chart-3`, `chart-2-tint`, `chart-track`) with any CSS color; unknown names and invalid colors are ignored. Tokens apply after `primary`, so `tokens.secondary` wins, and are not scheme-aware. `tokens.font` is a CSS `font-family` list for the whole page.
+
+## config.js suite
+
+`suite` adds a bar above the page heading that links the apps of a suite: `{ name, url, apps: [{ name, url }] }`, where `url` is the suite's home and `apps` is listed after Home in the order given. Every url is a path starting with `/` or an `https://` URL. `current_app` names the entry of `apps` the switcher marks as current. The bar shows `icon_svg` beside the name; below 40rem the switcher folds into a menu.
+
+To self-host a font, pass the module's `fonts` input and name the family in `tokens.font`. The module declares each `@font-face` in the page and adds one behavior per file to `behaviors`. A distribution that sets a Content-Security-Policy needs `font-src 'self'`.
 
 ## Verification
 

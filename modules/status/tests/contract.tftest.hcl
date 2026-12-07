@@ -92,7 +92,7 @@ run "icon_defaults_to_empty_svg" {
 
   assert {
     condition = alltrue([
-      aws_s3_object.status_icon.content == "<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+      aws_s3_object.status_icon.content == "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"0\" height=\"0\"/>",
       aws_s3_object.status_icon.content_type == "image/svg+xml",
       aws_s3_object.status_icon.cache_control == "public, max-age=60",
     ])
@@ -467,4 +467,93 @@ run "backup_rejects_empty_reader_role_arn" {
   }
 
   expect_failures = [var.backup]
+}
+
+run "without_fonts_the_shell_is_the_built_file" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      aws_s3_object.status_shell.source == "./dist/status.html",
+      aws_s3_object.status_shell.content == null,
+      length(aws_s3_object.status_fonts) == 0,
+    ])
+    error_message = "Without fonts the shell is uploaded from dist and no font object exists."
+  }
+}
+
+run "fonts_are_uploaded_routed_and_declared" {
+  command = plan
+
+  variables {
+    fonts = [
+      { family = "Example Mono", weight = 400, woff2_base64 = "d09GMg==" },
+      { family = "Example Mono", weight = 700, woff2_base64 = "d09GMg==" },
+    ]
+  }
+
+  assert {
+    condition = alltrue([
+      keys(aws_s3_object.status_fonts) == ["status/fonts/example-mono-400.woff2", "status/fonts/example-mono-700.woff2"],
+      alltrue([for o in aws_s3_object.status_fonts : o.content_type == "font/woff2" && o.content_base64 == "d09GMg=="]),
+    ])
+    error_message = "Each font is uploaded under <path_prefix>/fonts/ as font/woff2 from its base64."
+  }
+
+  assert {
+    condition     = [for b in output.behaviors : b.path_pattern if b.origin_id == "status-s3"] == ["/status", "/status/", "/status/config.js", "/status/icon.svg", "/status/fonts/example-mono-400.woff2", "/status/fonts/example-mono-700.woff2"]
+    error_message = "Each font has its own exact S3 behavior."
+  }
+
+  assert {
+    condition = alltrue([
+      length(split("@font-face", aws_s3_object.status_shell.content)) == length(split("@font-face", file("dist/status.html"))) + 2,
+      strcontains(aws_s3_object.status_shell.content, "@font-face{font-family:\"Example Mono\";font-weight:700;font-display:swap;src:url(\"/status/fonts/example-mono-700.woff2\") format(\"woff2\")}"),
+      strcontains(aws_s3_object.status_shell.content, "</style></head>"),
+    ])
+    error_message = "The shell declares one @font-face per font before </head>."
+  }
+}
+
+run "fonts_reject_an_unsafe_family" {
+  command = plan
+
+  variables {
+    fonts = [{ family = "a\"b", weight = 400, woff2_base64 = "d09GMg==" }]
+  }
+
+  expect_failures = [var.fonts]
+}
+
+run "fonts_reject_an_odd_weight" {
+  command = plan
+
+  variables {
+    fonts = [{ family = "Example", weight = 450, woff2_base64 = "d09GMg==" }]
+  }
+
+  expect_failures = [var.fonts]
+}
+
+run "fonts_reject_bad_base64" {
+  command = plan
+
+  variables {
+    fonts = [{ family = "Example", weight = 400, woff2_base64 = "not base64" }]
+  }
+
+  expect_failures = [var.fonts]
+}
+
+run "fonts_reject_a_shared_file_name" {
+  command = plan
+
+  variables {
+    fonts = [
+      { family = "Example Mono", weight = 400, woff2_base64 = "d09GMg==" },
+      { family = "example-mono", weight = 400, woff2_base64 = "d09GMg==" },
+    ]
+  }
+
+  expect_failures = [var.fonts]
 }
