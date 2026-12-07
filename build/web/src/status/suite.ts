@@ -1,8 +1,4 @@
-/**
- * The optional suite bar's config.js keys: `suite` and `current_app`. The
- * shape and rules match the `suite` and `current_app` Terraform inputs of the
- * other surfaces that draw the same bar.
- */
+/** The optional suite bar's config.js keys: `suite` and `current_app`. */
 
 export interface SuiteLink {
   name: string;
