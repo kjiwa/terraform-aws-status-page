@@ -74,6 +74,7 @@ test('the bar links home and the apps, marks the current one, and sits above the
   expect(box && [box.x, box.y, box.width, box.height]).toEqual([0, 0, 1280, 56]);
   const heading = await page.locator('h1').boundingBox();
   expect(heading!.y).toBeGreaterThan(56);
+  await expect(page).toHaveTitle(`${await page.locator('#title').innerText()} - ${SUITE.name}`);
 });
 
 test('below 40rem the switcher folds into one menu button', async ({ page, startStatus }) => {

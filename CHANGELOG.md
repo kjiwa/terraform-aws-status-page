@@ -4,7 +4,7 @@
 
 ### Added
 
-- `modules/status`: `config.js` may set `suite` (`{ name, url, apps }`) and `current_app`, which add a bar with an app switcher above the page heading. `theme-color` follows the bar.
+- `modules/status`: `config.js` may set `suite` (`{ name, url, apps }`) and `current_app`, which add a bar with an app switcher above the page heading and end the tab title with the suite name. `theme-color` follows the bar.
 - `modules/status`: `theme().tokens.font` sets the page's `font-family`.
 - `modules/status`: `fonts` input (list of `{ family, weight, woff2_base64 }`, default `[]`) uploads `<path_prefix>/fonts/<family>-<weight>.woff2`, declares each `@font-face` in the page and adds one behavior per file to `behaviors`.
 

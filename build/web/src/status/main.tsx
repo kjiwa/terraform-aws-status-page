@@ -66,7 +66,7 @@ function renderSuite({ suite, currentApp }: StatusConfig, prefix: string): void 
 function applyConfig(cfg: StatusConfig): void {
   const root = document.documentElement;
   applyTheme(root, safeTheme(cfg.theme));
-  document.title = cfg.title;
+  document.title = cfg.suite ? `${cfg.title} - ${cfg.suite.name}` : cfg.title;
   const heading = document.getElementById('title');
   if (heading) heading.textContent = cfg.title;
   hideDisabledSkeletons(cfg.disabledPanels);
