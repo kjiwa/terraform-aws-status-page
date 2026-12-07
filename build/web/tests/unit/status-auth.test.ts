@@ -37,6 +37,33 @@ describe('status-auth', () => {
     expect(gate.querySelector('h2')?.textContent).toBe('Please sign in');
   });
 
+  it('no way to sign in, public_reliability on: public panels render with no gate', async () => {
+    const mounted = mountStatus({
+      toggles: ALL_TOGGLES_ON,
+      config: { omit: ['refreshToken'], set: { signInUrl: null } },
+      routes: {
+        public: [{ status: 200, body: publicPayload() }],
+      },
+    });
+    await mounted.settled();
+
+    expect(mounted.pageErrors).toEqual([]);
+    expect(mounted.document.querySelectorAll('.card > h3')).toHaveLength(3);
+    const gate = gateOf(mounted.document);
+    expect(gate.classList.contains('hidden')).toBe(true);
+    expect(gate.textContent).toBe('');
+  });
+
+  it('no way to sign in, /status/public 404s: the gate still explains the empty page', async () => {
+    const mounted = mountStatus({
+      toggles: ALL_TOGGLES_ON,
+      config: { omit: ['refreshToken', 'signInUrl'] },
+    });
+    await mounted.settled();
+
+    expect(gateOf(mounted.document).querySelector('h2')?.textContent).toBe('Please sign in');
+  });
+
   it('signed out, /status/public 404s (feature off): a plain signin gate, no panels', async () => {
     const mounted = mountStatus({
       toggles: ALL_TOGGLES_ON,

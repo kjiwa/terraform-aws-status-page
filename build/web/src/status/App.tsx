@@ -29,7 +29,7 @@ import { Section } from './ui/Section';
 type AppState =
   | { phase: 'loading' }
   | { phase: 'data'; data: GETStatusDataResponse }
-  | { phase: 'public'; data: PublicData; gate: GateState }
+  | { phase: 'public'; data: PublicData; gate: GateState | null }
   | { phase: 'gate'; gate: GateState };
 
 /** tryPublic(gateKind, extra): the fetch+classify lives in api.ts, the
@@ -45,8 +45,16 @@ async function resolveTryPublic(gateKind: GateKind, extra?: string | number): Pr
   return { phase: 'gate', gate: { kind: 'error', extra: result.status } };
 }
 
+// With nowhere to send the visitor, a sign-in prompt under the public panels
+// asks for something they cannot do.
+async function resolveSignedOut(): Promise<AppState> {
+  const next = await resolveTryPublic('signin');
+  if (next.phase !== 'public' || config().signInUrl) return next;
+  return { ...next, gate: null };
+}
+
 async function computeState(): Promise<AppState> {
-  if (!canSignIn()) return resolveTryPublic('signin');
+  if (!canSignIn()) return resolveSignedOut();
   let r: Awaited<ReturnType<typeof fetchStatusData>>;
   try {
     r = await fetchStatusData();

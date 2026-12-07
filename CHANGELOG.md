@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.13.1
+
+### Fixed
+
+- A visitor who cannot sign in (no token, no `refreshToken` and no `signInUrl`) no longer sees "Please sign in" under the public panels.
+
 ## v0.13.0
 
 ### Breaking

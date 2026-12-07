@@ -79,7 +79,8 @@ export type PublicResult =
  * For a signed-out visitor, or one the plugin refuses: try the
  * unauthenticated `<pathPrefix>/public` route so the page shows something
  * instead of a bare sign-in prompt. Returns a classified result; App.tsx owns
- * the single-render invariant (public panels plus gate, or gate alone).
+ * the single-render invariant (public panels with or without a gate, or gate
+ * alone).
  */
 export async function tryPublic(): Promise<PublicResult> {
   let r: Response;
