@@ -33,6 +33,7 @@ Lambda JSON API, S3-hosted single-file shell, origin and behavior specs.
 | [aws_s3_bucket_server_side_encryption_configuration.status_assets](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_bucket_server_side_encryption_configuration) | resource |
 | [aws_s3_bucket_versioning.status_assets](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_bucket_versioning) | resource |
 | [aws_s3_object.status_config](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_object) | resource |
+| [aws_s3_object.status_fonts](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_object) | resource |
 | [aws_s3_object.status_icon](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_object) | resource |
 | [aws_s3_object.status_shell](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_object) | resource |
 | [archive_file.status](https://registry.terraform.io/providers/hashicorp/archive/latest/docs/data-sources/file) | data source |
@@ -62,6 +63,7 @@ Lambda JSON API, S3-hosted single-file shell, origin and behavior specs.
 | codedeploy | CodeDeploy, CodePipeline and ECR names for the deployment panel and its IAM read grants; null disables the panel and the grants. | ```object({ app_name = string deployment_group_name = string pipeline_name = string ecr_repository_name = string ecr_repository_arn = string deliberate_creators = optional(list(string), []) })``` | `null` | no |
 | cost | Enables the cost panel (Cost Explorer bills $0.01 per uncached request) with this monthly budget in USD shown for context; null disables the panel and its IAM. | ```object({ monthly_budget_usd = number })``` | `null` | no |
 | ebs\_volume\_id | EBS data volume ID read for the storage panel; null omits the volume. | `string` | `null` | no |
+| fonts | Web fonts served from <path\_prefix>/fonts/ and declared on the page (list of objects); config.js names the family in theme().tokens.font. Each adds a behavior to the behaviors output. | ```list(object({ family = string weight = number woff2_base64 = string }))``` | `[]` | no |
 | host\_metrics | Enables the host metrics panel, reading custom metrics the instance publishes; volume\_metrics switches the Storage panel to exact byte metrics. Null disables the panel. | ```object({ volume_metrics = optional(bool, false) })``` | `null` | no |
 | icon\_svg | SVG markup served as the status page favicon; null serves an empty icon. | `string` | `null` | no |
 | log\_retention\_days | Retention in days of the Lambda's log group. | `number` | `30` | no |

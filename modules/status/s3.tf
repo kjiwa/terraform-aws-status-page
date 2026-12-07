@@ -83,6 +83,22 @@ resource "aws_s3_bucket_policy" "status_assets" {
   policy = data.aws_iam_policy_document.status_assets_read.json
 }
 
+locals {
+  font_files = {
+    for font in var.fonts :
+    "${local.shell_key_prefix}/fonts/${replace(lower(font.family), "/[^a-z0-9]+/", "-")}-${font.weight}.woff2" => font
+  }
+
+  font_faces = join("", [
+    for key, font in local.font_files :
+    "@font-face{font-family:\"${font.family}\";font-weight:${font.weight};font-display:swap;src:url(\"/${key}\") format(\"woff2\")}"
+  ])
+
+  shell_file = "${path.module}/dist/status.html"
+  # Null without fonts, which uploads the built file itself.
+  shell_html = length(var.fonts) == 0 ? null : replace(file(local.shell_file), "</head>", "<style>${local.font_faces}</style></head>")
+}
+
 # The short cache_control is load-bearing: CachingOptimized's 24-hour
 # default_ttl applies only when the origin sends no cache header, and
 # Terraform issues no invalidation of its own, so a new shell or config would
@@ -90,8 +106,9 @@ resource "aws_s3_bucket_policy" "status_assets" {
 resource "aws_s3_object" "status_shell" {
   bucket        = aws_s3_bucket.status_assets.id
   key           = "${local.shell_key_prefix}/index.html"
-  source        = "${path.module}/dist/status.html"
-  etag          = filemd5("${path.module}/dist/status.html")
+  source        = local.shell_html == null ? local.shell_file : null
+  content       = local.shell_html
+  etag          = local.shell_html == null ? filemd5(local.shell_file) : md5(local.shell_html)
   content_type  = "text/html"
   cache_control = "public, max-age=60"
 }
@@ -99,9 +116,19 @@ resource "aws_s3_object" "status_shell" {
 resource "aws_s3_object" "status_icon" {
   bucket        = aws_s3_bucket.status_assets.id
   key           = "${local.shell_key_prefix}/icon.svg"
-  content       = coalesce(var.icon_svg, "<svg xmlns=\"http://www.w3.org/2000/svg\"/>")
+  content       = coalesce(var.icon_svg, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"0\" height=\"0\"/>")
   content_type  = "image/svg+xml"
   cache_control = "public, max-age=60"
+}
+
+resource "aws_s3_object" "status_fonts" {
+  for_each = local.font_files
+
+  bucket         = aws_s3_bucket.status_assets.id
+  key            = each.key
+  content_base64 = each.value.woff2_base64
+  content_type   = "font/woff2"
+  cache_control  = "public, max-age=3600"
 }
 
 resource "aws_s3_object" "status_config" {

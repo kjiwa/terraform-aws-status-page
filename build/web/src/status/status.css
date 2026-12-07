@@ -105,19 +105,17 @@ body {
   margin: 0;
   background: var(--sp-surface);
   color: var(--sp-on-surface);
-  font-family:
-    system-ui,
-    -apple-system,
-    Segoe UI,
-    Roboto,
-    sans-serif;
+  font-family: var(--sp-font, system-ui, -apple-system, Segoe UI, Roboto, sans-serif);
+}
+:root[data-font] button {
+  font-family: inherit;
 }
 body {
   padding: var(--sp-space-4) var(--sp-space-4) var(--sp-space-7);
   max-width: var(--sp-page-max);
   margin: 0 auto;
 }
-header {
+.page-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -125,7 +123,7 @@ header {
   gap: var(--sp-space-2);
   margin-bottom: var(--sp-space-4);
 }
-header h1 {
+.page-head h1 {
   font-size: var(--sp-text-2xl);
 }
 #who {

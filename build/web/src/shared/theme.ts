@@ -5,8 +5,8 @@ import { TOKEN_NAMES, type ThemeChoice, type TokenName } from '../status/config'
  * status.css's prefers-color-scheme rules in charge; a null primary leaves
  * the stylesheet's accent. Approximate by design: the primary is used
  * directly as the accent rather than expanded into a tonal scheme. tokens
- * overrides individual --sp-* colors and is applied after primary, so an
- * explicit tokens.secondary wins; it is not scheme-aware, so a consumer
+ * overrides individual --sp-* colors and the font, and is applied after primary,
+ * so an explicit tokens.secondary wins; it is not scheme-aware, so a consumer
  * supplies the set that matches the scheme it returns.
  */
 
@@ -42,7 +42,8 @@ function validTokens(raw: unknown): ThemeChoice['tokens'] {
   const out: Partial<Record<TokenName, string>> = {};
   for (const name of TOKEN_NAMES) {
     const v = (raw as Record<string, unknown>)[name];
-    if (typeof v === 'string' && CSS.supports('color', v)) out[name] = v;
+    const property = name === 'font' ? 'font-family' : 'color';
+    if (typeof v === 'string' && CSS.supports(property, v)) out[name] = v;
   }
   return Object.keys(out).length > 0 ? out : null;
 }
@@ -62,14 +63,15 @@ export function safeTheme(theme: () => ThemeChoice): ThemeChoice {
 }
 
 /**
- * Points each theme-color meta at the page background it will sit over: the
- * explicit scheme when one is set, otherwise the scheme the meta's own media
- * query names. Each read pins data-theme for the moment: Chromium resolves
- * light-dark() inside a custom property from the stylesheet's color-scheme,
- * and ignores an inline one.
+ * Points each theme-color meta at the background of the suite bar, or of the
+ * page without one: in the explicit scheme when one is set, otherwise the
+ * scheme the meta's own media query names. Each read pins data-theme for the
+ * moment: Chromium resolves light-dark() inside a custom property from the
+ * stylesheet's color-scheme, and ignores an inline one.
  */
 function syncThemeColor(root: HTMLElement): void {
   const chosen = root.getAttribute('data-theme');
+  const top = root.querySelector('.suite-bar') ?? root;
   for (const meta of root.ownerDocument.querySelectorAll<HTMLMetaElement>(
     'meta[name="theme-color"][media]',
   )) {
@@ -77,7 +79,7 @@ function syncThemeColor(root: HTMLElement): void {
       'data-theme',
       chosen ?? (meta.getAttribute('media')?.includes('dark') ? 'dark' : 'light'),
     );
-    meta.content = getComputedStyle(root).backgroundColor;
+    meta.content = getComputedStyle(top).backgroundColor;
   }
   if (chosen === null) root.removeAttribute('data-theme');
   else root.setAttribute('data-theme', chosen);
@@ -92,5 +94,7 @@ export function applyTheme(root: HTMLElement, choice: ThemeChoice): void {
   for (const [name, value] of Object.entries(choice.tokens ?? {})) {
     root.style.setProperty(`--sp-${name}`, value);
   }
+  // Buttons take the page font only when one is set; see status.css.
+  if (choice.tokens?.font) root.setAttribute('data-font', '');
   syncThemeColor(root);
 }

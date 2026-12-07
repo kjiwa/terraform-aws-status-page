@@ -14,9 +14,12 @@
          then mounts; see src/status/main.tsx. -->
     <script type="module" src="/src/status/main.tsx"></script>
     <link rel="stylesheet" href="/src/status/status.css" />
+    <link rel="stylesheet" href="/src/status/suite.css" />
   </head>
   <body>
-    <header>
+    <!-- The suite bar mounts here when config.js sets a suite. -->
+    <div id="suite"></div>
+    <header class="page-head">
       <h1 id="title" tabindex="-1">Status</h1>
       <p id="who"></p>
     </header>

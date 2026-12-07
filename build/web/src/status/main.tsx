@@ -8,6 +8,7 @@ import { options, render } from 'preact';
 import { applyTheme, safeTheme } from '../shared/theme';
 import { App } from './App';
 import { readConfig, setConfig, type StatusConfig } from './config';
+import { SuiteBar } from './ui/SuiteBar';
 
 // Preact batches a setState-triggered re-render to a microtask by default;
 // click handlers and tests expect the DOM to reflect state immediately.
@@ -52,10 +53,20 @@ function hideDisabledSkeletons(names: string[]): void {
   }
 }
 
+function renderSuite({ suite, currentApp }: StatusConfig, prefix: string): void {
+  const el = document.getElementById('suite');
+  if (!el || !suite) return;
+  document.body.classList.add('has-suite');
+  // Inside main the page header is no second banner landmark beside the bar.
+  const head = document.querySelector('.page-head');
+  if (head) document.querySelector('main')?.prepend(head);
+  render(<SuiteBar suite={suite} currentApp={currentApp} icon={`${prefix}/icon.svg`} />, el);
+}
+
 function applyConfig(cfg: StatusConfig): void {
   const root = document.documentElement;
   applyTheme(root, safeTheme(cfg.theme));
-  document.title = cfg.title;
+  document.title = cfg.suite ? `${cfg.title} - ${cfg.suite.name}` : cfg.title;
   const heading = document.getElementById('title');
   if (heading) heading.textContent = cfg.title;
   hideDisabledSkeletons(cfg.disabledPanels);
@@ -83,6 +94,8 @@ async function boot(): Promise<void> {
     return;
   }
   setConfig(result.config);
+  // Before applyConfig, which reads the bar's color for theme-color.
+  renderSuite(result.config, prefix);
   applyConfig(result.config);
   applyIcon(prefix);
   const panelsRoot = document.getElementById('panels');
