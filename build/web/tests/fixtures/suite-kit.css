@@ -318,6 +318,16 @@
   }
 }
 
+/* A switcher on show takes the wordmark's room sooner. */
+@media (max-width: 29.999rem) {
+  .suite-bar:has(nav:not([hidden]) .suite-switch) .suite-mark + .suite-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+}
+
 /* Gate card: sign-in, Home, not found and errors, centered below the bar. */
 
 main:has(> .gate:not([hidden])) {
