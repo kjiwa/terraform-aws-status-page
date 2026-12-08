@@ -40,10 +40,11 @@
   box-sizing: border-box;
 }
 
+/* A heading takes focus only when the view changes, which needs no ring. */
 .button:focus-visible,
 .suite-bar :focus-visible,
 .menu :focus-visible,
-.gate :focus-visible {
+.gate :focus-visible:not(h1) {
   outline: var(--ring);
   outline-offset: var(--ring-offset);
 }
