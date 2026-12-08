@@ -53,14 +53,38 @@ function hideDisabledSkeletons(names: string[]): void {
   }
 }
 
-function renderSuite({ suite, currentApp }: StatusConfig, prefix: string): void {
+// Resolves false on error: without the kit the page shows no bar, not an unstyled one.
+function loadStylesheet(href: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const el = document.createElement('link');
+    el.rel = 'stylesheet';
+    el.href = href;
+    el.onload = () => resolve(true);
+    el.onerror = () => resolve(false);
+    document.head.appendChild(el);
+  });
+}
+
+function renderSuite({ suite }: StatusConfig, prefix: string): void {
   const el = document.getElementById('suite');
   if (!el || !suite) return;
   document.body.classList.add('has-suite');
   // Inside main the page header is no second banner landmark beside the bar.
   const head = document.querySelector('.page-head');
   if (head) document.querySelector('main')?.prepend(head);
-  render(<SuiteBar suite={suite} currentApp={currentApp} icon={`${prefix}/icon.svg`} />, el);
+  render(<SuiteBar suite={suite} icon={`${prefix}/icon.svg`} />, el);
+}
+
+// Runs beside the page, not before it: the kit is a second request and the data does not wait.
+async function showSuite(cfg: StatusConfig, prefix: string): Promise<void> {
+  const href = `${prefix}/suite.css`;
+  if (!(await loadStylesheet(href))) {
+    console.warn(`The suite bar is not shown: ${href} could not be loaded.`);
+    return;
+  }
+  renderSuite(cfg, prefix);
+  // theme-color follows the bar.
+  applyTheme(document.documentElement, safeTheme(cfg.theme));
 }
 
 function applyConfig(cfg: StatusConfig): void {
@@ -94,8 +118,7 @@ async function boot(): Promise<void> {
     return;
   }
   setConfig(result.config);
-  // Before applyConfig, which reads the bar's color for theme-color.
-  renderSuite(result.config, prefix);
+  if (result.config.suite) void showSuite(result.config, prefix);
   applyConfig(result.config);
   applyIcon(prefix);
   const panelsRoot = document.getElementById('panels');

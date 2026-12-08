@@ -121,6 +121,16 @@ resource "aws_s3_object" "status_icon" {
   cache_control = "public, max-age=60"
 }
 
+resource "aws_s3_object" "status_suite_css" {
+  count = var.suite_css == null ? 0 : 1
+
+  bucket        = aws_s3_bucket.status_assets.id
+  key           = "${local.shell_key_prefix}/suite.css"
+  content       = var.suite_css
+  content_type  = "text/css"
+  cache_control = "public, max-age=60"
+}
+
 resource "aws_s3_object" "status_fonts" {
   for_each = local.font_files
 

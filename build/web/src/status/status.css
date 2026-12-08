@@ -74,6 +74,18 @@
   --sp-page-max: 64rem;
   /* Smallest interactive target (WCAG 2.5.5 / platform guidelines). */
   --sp-touch-min: 44px;
+  /* The names the suite kit (<path prefix>/suite.css) reads, mapped from the
+     page's own tokens. Unused unless config.js sets a suite. */
+  --bg: var(--sp-surface);
+  --surface: var(--sp-card);
+  --text: var(--sp-on-surface);
+  --muted: var(--sp-muted);
+  --border: var(--sp-border);
+  --accent: var(--sp-secondary);
+  --on-accent: var(--sp-on-secondary);
+  --focus: var(--sp-secondary);
+  --danger: var(--sp-bad);
+  --font-display: var(--sp-font);
 }
 /* UA default margins on these would otherwise silently outcompete every
    spacing rule below that assumes it owns the gap between two elements
@@ -858,4 +870,15 @@ details > .table-scroll {
 }
 .sk-rows {
   height: 9rem;
+}
+/* With a suite the bar spans the viewport, so the column moves from body to
+   its children. */
+.has-suite {
+  max-width: none;
+  padding: 0 0 var(--sp-space-7);
+}
+.has-suite > main {
+  max-width: var(--sp-page-max);
+  margin-inline: auto;
+  padding: var(--sp-space-4) var(--sp-space-4) 0;
 }

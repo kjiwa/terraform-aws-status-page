@@ -112,6 +112,7 @@ locals {
       merge(local.shell_behavior, { path_pattern = "${var.path_prefix}/config.js" }),
       merge(local.shell_behavior, { path_pattern = "${var.path_prefix}/icon.svg" }),
     ],
+    var.suite_css == null ? [] : [merge(local.shell_behavior, { path_pattern = "${var.path_prefix}/suite.css" })],
     [for key in keys(local.font_files) : merge(local.shell_behavior, { path_pattern = "/${key}" })],
     [
       merge(local.lambda_behavior, { path_pattern = "${var.path_prefix}/data" }),

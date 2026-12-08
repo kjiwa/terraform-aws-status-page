@@ -20,7 +20,7 @@ Pin the release commit with its tag as a comment: `source = "git::https://github
 
 ## config.js suite
 
-`suite` adds a bar above the page heading that links the apps of a suite: `{ name, url, apps: [{ name, url }] }`, where `url` is the suite's home and `apps` is listed after Home in the order given. Every url is a path starting with `/` or an `https://` URL. `current_app` names the entry of `apps` the switcher marks as current. The bar shows `icon_svg` beside the name; below 40rem the switcher folds into a menu.
+`suite` adds the suite kit's bar above the page heading: `{ name, url }`, where `url` is the suite's home, a path starting with `/` or an `https://` URL. The bar holds only the home link: the mark from `icon_svg` beside the name, which hides below 24rem. The module's `suite_css` input (the portal's `suite_css` output) is served as `<path_prefix>/suite.css`, and without it the page shows no bar; the page loads it as a same-origin stylesheet, so a Content-Security-Policy needs `style-src 'self'`. The page maps its theme tokens onto the colours and font the kit reads.
 
 To self-host a font, pass the module's `fonts` input and name the family in `tokens.font`. The module declares each `@font-face` in the page and adds one behavior per file to `behaviors`. A distribution that sets a Content-Security-Policy needs `font-src 'self'`.
 

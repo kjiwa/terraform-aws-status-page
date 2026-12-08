@@ -1,0 +1,364 @@
+/* suite-kit 1 */
+/* The suite's shared scale, buttons, menus, bar and gate card. Colours and fonts
+   come from the host page: --bg, --surface, --text, --muted, --border, --accent,
+   --on-accent, --focus, --danger, --font-display. */
+
+:root,
+:host {
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 1rem;
+  --space-4: 1.5rem;
+  --space-5: 2.5rem;
+
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.5rem;
+  --text-control: var(--text-sm);
+
+  --radius: 0.5rem;
+  --mark: 1.75rem;
+  --bar: 3.5rem;
+  --target: 2.75rem;
+  --control: 2rem;
+  --sidebar: 16rem;
+  --menu-width: 13rem;
+  --gate-width: 26rem;
+
+  --ring: 3px solid var(--focus);
+  --ring-offset: 2px;
+}
+
+.button,
+.suite-bar,
+.suite-bar *,
+.menu,
+.menu *,
+.gate,
+.gate * {
+  box-sizing: border-box;
+}
+
+.button:focus-visible,
+.suite-bar :focus-visible,
+.menu :focus-visible,
+.gate :focus-visible {
+  outline: var(--ring);
+  outline-offset: var(--ring-offset);
+}
+
+/* Buttons */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--target);
+  min-width: var(--target);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-control);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.button.primary:hover {
+  border-color: color-mix(in srgb, var(--accent) 85%, var(--text));
+  background: color-mix(in srgb, var(--accent) 85%, var(--text));
+}
+
+/* Menus */
+
+.menu {
+  position: relative;
+}
+
+.menu-trigger {
+  max-width: 100%;
+  padding: 0 var(--space-3);
+}
+
+.menu-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu-list {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 2;
+  width: var(--menu-width);
+  max-width: calc(100vw - 2 * var(--space-3));
+  margin: var(--space-1) 0 0;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  list-style: none;
+}
+
+.menu-identity {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: var(--target);
+  margin-bottom: var(--space-1);
+  padding: 0 var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.menu-identity-name {
+  font-size: var(--text-control);
+  font-weight: 700;
+}
+
+.menu-identity-detail {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--target);
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-control);
+  text-align: left;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.menu-item:hover {
+  background: var(--bg);
+}
+
+.menu-item[aria-current] {
+  border-radius: 0;
+  box-shadow: inset 3px 0 0 var(--accent);
+  font-weight: 700;
+}
+
+.menu-item[data-key="delete"] {
+  color: var(--danger);
+}
+
+/* Suite bar: home link, app switcher, the app's own slot, account button. */
+
+.suite-bar {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  height: calc(var(--bar) + 1px);
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.suite-home {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: var(--target);
+  min-height: var(--target);
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.suite-mark {
+  flex: none;
+  width: var(--mark);
+  height: var(--mark);
+}
+
+.suite-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.suite-slot {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+}
+
+/* Only the wordmark gives way when the bar is short of room. */
+.suite-bar nav {
+  flex: none;
+}
+
+.suite-switch,
+.suite-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--target);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-control);
+  cursor: pointer;
+}
+
+.suite-switch {
+  max-width: 100%;
+  padding: 0 var(--space-3);
+}
+
+.suite-switch::after {
+  content: "";
+  flex: none;
+  margin: 0.3em 0 0 var(--space-2);
+  border: 0.3em solid transparent;
+  border-top-color: currentColor;
+}
+
+.suite-avatar {
+  width: var(--target);
+  padding: 0;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.suite-switch:hover,
+.suite-avatar:hover {
+  background: var(--bg);
+}
+
+.navlink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: var(--target);
+  padding: 0 var(--space-1);
+  border-bottom: 3px solid transparent;
+  color: var(--text);
+  font-size: var(--text-md);
+  text-decoration: none;
+}
+
+.navlink span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.navlink[aria-current] {
+  border-bottom-color: var(--accent);
+  font-weight: 700;
+}
+
+/* Forced colors paint a transparent border, which would underline every link. */
+@media (forced-colors: active) {
+  .navlink { border-bottom-color: Canvas; }
+  .navlink[aria-current] { border-bottom-color: Highlight; }
+}
+
+/* The bar's menus drop from the bar's edges, so neither can leave the screen. */
+.suite-bar .menu {
+  position: static;
+}
+
+.suite-bar .menu-list {
+  right: var(--space-3);
+}
+
+.suite-bar .suite-switch + .menu-list {
+  right: auto;
+  left: var(--space-3);
+}
+
+/* With room to spare, the switcher's menu drops below its own button: auto is the
+   list's place in the flow, so the bar stays its containing block. */
+@media (min-width: 40rem) {
+  .suite-bar .suite-switch + .menu-list {
+    left: auto;
+  }
+}
+
+/* Hidden from sight only, and only beside a mark: the link keeps its name. */
+@media (max-width: 23.999rem) {
+  .suite-mark + .suite-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+}
+
+/* Gate card: sign-in, Home, not found and errors, centered below the bar. */
+
+main:has(> .gate:not([hidden])) {
+  display: flex;
+  flex-direction: column;
+  padding-block: var(--space-4);
+}
+
+main:has(> .gate:not([hidden])) > .notice {
+  align-self: center;
+  width: 100%;
+  max-width: var(--gate-width);
+}
+
+.gate {
+  width: 100%;
+  max-width: var(--gate-width);
+  margin: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.gate-art {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: var(--hero-aspect, 2 / 1);
+  border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0;
+  object-fit: contain;
+}
+
+.gate-body {
+  padding: var(--space-4);
+}
+
+.gate .button {
+  width: 100%;
+}
+
+.gate-note {
+  margin: var(--space-3) 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
