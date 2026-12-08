@@ -25,6 +25,11 @@
   --sidebar: 16rem;
   --menu-width: 16rem;
   --gate-width: 26rem;
+  --gate-wide: 56rem;
+
+  --nav-hover: color-mix(in srgb, var(--text) 7%, transparent);
+  --nav-current: color-mix(in srgb, var(--accent) 14%, var(--bg));
+  --nav-current-text: color-mix(in srgb, var(--accent) 80%, var(--text));
 
   --ring: 3px solid var(--focus);
   --ring-offset: 2px;
@@ -44,7 +49,8 @@
 .button:focus-visible,
 .suite-bar :focus-visible,
 .menu :focus-visible,
-.gate :focus-visible:not(h1) {
+.gate :focus-visible:not(h1),
+.gate-footer :focus-visible {
   outline: var(--ring);
   outline-offset: var(--ring-offset);
 }
@@ -372,4 +378,46 @@ main:has(> .gate:not([hidden])) > .notice {
   margin: var(--space-3) 0 0;
   color: var(--muted);
   font-size: var(--text-sm);
+}
+
+/* A footer follows its card, and the two center as one. */
+.gate:has(~ .gate-footer) {
+  margin-bottom: 0;
+}
+
+.gate-footer {
+  margin: var(--space-3) auto auto;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+.gate-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  color: inherit;
+}
+
+@media (min-width: 60rem) {
+  .gate:not([hidden]):has(> .gate-art) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-5);
+    max-width: var(--gate-wide);
+    padding: var(--space-4);
+  }
+
+  .gate:has(> .gate-art) > .gate-art {
+    border-radius: var(--radius);
+  }
+
+  .gate:has(> .gate-art) > .gate-body {
+    padding: 0;
+  }
+
+  main:has(> .gate:not([hidden]) > .gate-art) > .notice {
+    max-width: var(--gate-wide);
+  }
 }
