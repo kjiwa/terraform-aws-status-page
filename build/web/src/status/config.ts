@@ -40,7 +40,6 @@ export interface StatusConfig {
   disabledPanels: string[];
   theme: () => ThemeChoice;
   suite: Suite | null;
-  currentApp: string | null;
 }
 
 declare global {
@@ -123,7 +122,6 @@ function normalize(raw: Raw): StatusConfig {
         ? (raw.theme as () => ThemeChoice)
         : () => ({ scheme: null, primary: null, tokens: null }),
     suite: readSuite(raw.suite),
-    currentApp: (raw.current_app as string | undefined) ?? null,
   };
 }
 

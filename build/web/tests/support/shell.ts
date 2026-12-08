@@ -15,6 +15,8 @@ const STATUS_HTML_PATH = resolve(
   '../../../../modules/status/dist/status.html',
 );
 
+const SUITE_KIT_PATH = resolve(import.meta.dirname, '../fixtures/suite-kit.css');
+
 export const PATH_PREFIX = '/status';
 export const AUTH_HEADER = 'X-Test-Token';
 export const TOKEN_KEY = 'status_token';
@@ -113,6 +115,11 @@ export function configJs(opts: ConfigOptions = {}): string {
   window.STATUS_CONFIG = c;
 })();
 `;
+}
+
+/** The suite kit as the module serves it: a vendored copy of the portal's stylesheet. */
+export function suiteKitCss(): string {
+  return readFileSync(SUITE_KIT_PATH, 'utf-8');
 }
 
 /** The real build output. */

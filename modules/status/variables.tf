@@ -54,6 +54,17 @@ variable "icon_svg" {
   default     = null
 }
 
+variable "suite_css" {
+  description = "The suite kit stylesheet served as <path_prefix>/suite.css, which the page needs to draw the bar of a suite set in config.js; null serves none."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.suite_css == null || startswith(var.suite_css, "/* suite-kit 1 */")
+    error_message = "suite_css must start with the line /* suite-kit 1 */, because the page styles its bar with the kit's version 1 markup and any other version would render it wrongly."
+  }
+}
+
 variable "fonts" {
   description = "Web fonts served from <path_prefix>/fonts/ and declared on the page (list of objects); config.js names the family in theme().tokens.font. Each adds a behavior to the behaviors output."
   type = list(object({

@@ -21,6 +21,7 @@ import {
   REFRESH_PATH,
   configJs,
   shellHtml,
+  suiteKitCss,
   type ConfigOptions,
   type Toggles,
 } from './shell.ts';
@@ -97,6 +98,11 @@ export function startStatusServer(opts: ServerOptions): Promise<RunningServer> {
     sendJs(res, 200, configJs(opts.config));
   }
 
+  function serveSuiteKit({ res }: Exchange): void {
+    res.writeHead(200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(suiteKitCss());
+  }
+
   function serveData({ req, res }: Exchange): void {
     if (firstDataPending) {
       const { status, body } = firstDataPending;
@@ -166,6 +172,7 @@ export function startStatusServer(opts: ServerOptions): Promise<RunningServer> {
     [`GET ${PATH_PREFIX}`, serveShell],
     [`GET ${PATH_PREFIX}/`, serveShell],
     [`GET ${PATH_PREFIX}/config.js`, serveConfig],
+    [`GET ${PATH_PREFIX}/suite.css`, serveSuiteKit],
     [`GET ${PATH_PREFIX}/data`, serveData],
     [`GET ${PATH_PREFIX}/series`, serveSeries],
     [`GET ${PATH_PREFIX}/public`, servePublic],

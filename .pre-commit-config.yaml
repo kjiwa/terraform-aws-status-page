@@ -55,6 +55,12 @@ repos:
         entry: sh scripts/hygiene.sh
         language: system
         exclude: ^(LICENSE|build/web/package-lock\.json)$
+      - id: suite-kit
+        name: suite kit fixture matches its release
+        entry: sh scripts/suite-kit.sh --check
+        language: system
+        pass_filenames: false
+        files: ^build/web/tests/fixtures/suite-kit\.
       - id: docs
         name: module READMEs are current
         entry: sh scripts/docs.sh --check

@@ -557,3 +557,64 @@ run "fonts_reject_a_shared_file_name" {
 
   expect_failures = [var.fonts]
 }
+
+run "without_suite_css_no_stylesheet_object_exists" {
+  command = plan
+
+  assert {
+    condition     = length(aws_s3_object.status_suite_css) == 0
+    error_message = "Without suite_css no stylesheet object exists."
+  }
+
+  assert {
+    condition     = !contains([for b in output.behaviors : b.path_pattern], "/status/suite.css")
+    error_message = "Without suite_css no behavior routes the stylesheet."
+  }
+}
+
+run "suite_css_is_uploaded_beside_config_and_routed" {
+  command = plan
+
+  variables {
+    config_js = "window.STATUS_CONFIG = { suite: { name: \"Example\", url: \"/\" } };"
+    suite_css = "/* suite-kit 1 */\n.suite-bar { display: flex; }\n"
+  }
+
+  assert {
+    condition = alltrue([
+      aws_s3_object.status_suite_css[0].key == "status/suite.css",
+      aws_s3_object.status_suite_css[0].content_type == "text/css",
+      aws_s3_object.status_suite_css[0].cache_control == aws_s3_object.status_config.cache_control,
+      startswith(aws_s3_object.status_suite_css[0].content, "/* suite-kit 1 */"),
+    ])
+    error_message = "suite_css is uploaded as text/css beside config.js with the same caching."
+  }
+
+  assert {
+    condition     = contains([for b in output.behaviors : b.path_pattern if b.origin_id == "status-s3"], "/status/suite.css")
+    error_message = "The stylesheet has its own exact S3 behavior."
+  }
+}
+
+run "suite_css_rejects_a_wrong_first_line" {
+  command = plan
+
+  variables {
+    suite_css = "/* suite-kit 2 */\n.suite-bar {}\n"
+  }
+
+  expect_failures = [var.suite_css]
+}
+
+run "suite_css_without_a_suite_is_allowed" {
+  command = plan
+
+  variables {
+    suite_css = "/* suite-kit 1 */\n"
+  }
+
+  assert {
+    condition     = length(aws_s3_object.status_suite_css) == 1
+    error_message = "suite_css alone still uploads the stylesheet."
+  }
+}

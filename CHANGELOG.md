@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.15.0
+
+### Added
+
+- `modules/status`: `suite_css` input (string, default `null`) uploads the suite kit stylesheet as `<path_prefix>/suite.css` (`text/css`, cached like `config.js`) with its own exact behavior. It must start with `/* suite-kit 1 */`. A `suite` in `config.js` without it shows no bar.
+
+### Changed
+
+- With a `suite` in `config.js` the page loads `<path_prefix>/suite.css` and draws its header in the kit's markup: a `.suite-bar` holding only the home link (the icon and the suite name). The page's own bar, switcher and menu CSS are gone, and its theme tokens map onto the kit's colour and font names in one place.
+
+### Removed
+
+- Breaking: `suite.apps` and `current_app` in `config.js` are no longer read, so the app switcher is gone. Keys left in the config are ignored.
+
+### Upgrade
+
+- Breaking only for a deployment that sets `suite`: pass `suite_css`, drop `apps` and `current_app` from `config.js`, and allow `style-src 'self'` in a Content-Security-Policy, since the page now links a stylesheet. With no `suite` the page is unchanged and the apply adds no objects.
+
 ## v0.14.1
 
 ### Fixed

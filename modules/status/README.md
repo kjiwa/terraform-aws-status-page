@@ -36,6 +36,7 @@ Lambda JSON API, S3-hosted single-file shell, origin and behavior specs.
 | [aws_s3_object.status_fonts](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_object) | resource |
 | [aws_s3_object.status_icon](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_object) | resource |
 | [aws_s3_object.status_shell](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_object) | resource |
+| [aws_s3_object.status_suite_css](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_object) | resource |
 | [archive_file.status](https://registry.terraform.io/providers/hashicorp/archive/latest/docs/data-sources/file) | data source |
 | [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
 | [aws_iam_policy_document.lambda_assume](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
@@ -75,6 +76,7 @@ Lambda JSON API, S3-hosted single-file shell, origin and behavior specs.
 | source\_repo | GitHub owner/repo id (not a URL) the deployment pipeline builds from, shown beside each deployment's commit; null hides the link. | `string` | `null` | no |
 | spot\_enabled | Whether the fleet runs on Spot, so the Spot panel shows even before the first reclaim. | `bool` | `false` | no |
 | storage\_bucket\_name | S3 bucket whose BucketSizeBytes and NumberOfObjects metrics the storage panel reads; null omits it. | `string` | `null` | no |
+| suite\_css | The suite kit stylesheet served as <path\_prefix>/suite.css, which the page needs to draw the bar of a suite set in config.js; null serves none. | `string` | `null` | no |
 
 ## Outputs
 

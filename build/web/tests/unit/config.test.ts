@@ -19,41 +19,29 @@ describe('readConfig pathPrefix', () => {
 });
 
 describe('readConfig suite', () => {
-  const suite = {
-    name: 'Example',
-    url: 'https://example.test/',
-    apps: [{ name: 'Docs', url: '/docs/' }],
-  };
+  const suite = { name: 'Example', url: 'https://example.test/' };
 
   it('is null when omitted', () => {
     const result = readConfig(valid);
-    expect(result.ok && [result.config.suite, result.config.currentApp]).toEqual([null, null]);
+    expect(result.ok && result.config.suite).toBeNull();
   });
 
-  it('passes a suite and its current app through', () => {
+  it('passes a suite through as a name and a url', () => {
+    const result = readConfig({ ...valid, suite });
+    expect(result.ok && result.config.suite).toEqual(suite);
+  });
+
+  it('has no current app', () => {
     const result = readConfig({ ...valid, suite, current_app: 'Docs' });
-    expect(result.ok && [result.config.suite, result.config.currentApp]).toEqual([suite, 'Docs']);
-  });
-
-  it('defaults apps to an empty list', () => {
-    const result = readConfig({ ...valid, suite: { name: 'Example', url: '/' } });
-    expect(result.ok && result.config.suite?.apps).toEqual([]);
+    expect(result.ok && 'currentApp' in result.config).toBe(false);
   });
 
   it.each([
     ['a string suite', { suite: 'Example' }, 'suite must be an object'],
     ['an empty name', { suite: { ...suite, name: '' } }, 'name'],
-    ['a nameless app', { suite: { ...suite, apps: [{ url: '/a' }] } }, 'name'],
-    ['apps that are no list', { suite: { ...suite, apps: {} } }, 'suite.apps must be'],
     ['a script url', { suite: { ...suite, url: 'javascript:alert(1)' } }, 'suite url'],
     ['a protocol-relative url', { suite: { ...suite, url: '//other.test' } }, 'suite url'],
-    [
-      'a plaintext app url',
-      { suite: { ...suite, apps: [{ name: 'A', url: 'http://a.test' }] } },
-      'suite url',
-    ],
-    ['an unknown current_app', { suite, current_app: 'Mail' }, 'current_app'],
-    ['current_app without a suite', { current_app: 'Docs' }, 'current_app'],
+    ['a plaintext url', { suite: { ...suite, url: 'http://a.test' } }, 'suite url'],
   ])('rejects %s', (_name, extra, message) => {
     const result = readConfig({ ...valid, ...extra });
     expect(result.ok ? '' : result.problems.join(' ')).toContain(message);

@@ -1,6 +1,6 @@
 /**
  * The optional suite bar and font token: absent by default; with a suite in
- * config.js, a bar with the app switcher above the page heading.
+ * config.js, the suite kit's bar holding only the home link above the page heading.
  */
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
@@ -11,10 +11,6 @@ const SIGNED_IN = { access: 'e2e-access-token' };
 const SUITE = {
   name: 'An exceedingly long example suite name that cannot fit',
   url: 'https://example.test/',
-  apps: [
-    { name: 'Docs', url: 'https://docs.example.test/' },
-    { name: 'A very long application name indeed', url: '/mail/' },
-  ],
 };
 const MARK =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8"/></svg>';
@@ -35,7 +31,7 @@ async function open(
   const baseURL = await startStatus({
     server: {
       toggles: ALL_TOGGLES_ON,
-      config: { set: { suite: SUITE, current_app: 'Docs' } },
+      config: { set: { suite: SUITE } },
     },
     tokens: SIGNED_IN,
     localStorage: { [THEME_KEY]: JSON.stringify(theme) },
@@ -47,7 +43,7 @@ async function open(
   await expect(page.locator('#panels .card > h3').first()).toBeVisible();
 }
 
-test('without a suite there is no bar and the body keeps its column', async ({
+test('without a suite there is no bar, no kit and the body keeps its column', async ({
   page,
   startStatus,
 }) => {
@@ -55,37 +51,54 @@ test('without a suite there is no bar and the body keeps its column', async ({
   await page.goto(`${baseURL}/status`);
   await expect(page.locator('#panels .card > h3').first()).toBeVisible();
   await expect(page.locator('.suite-bar')).toHaveCount(0);
+  await expect(page.locator('link[href$="/suite.css"]')).toHaveCount(0);
   await expect(page.locator('body')).toHaveCSS('padding-top', '16px');
   await expect(page.locator('body')).toHaveCSS('max-width', '1024px');
 });
 
-test('the bar links home and the apps, marks the current one, and sits above the h1', async ({
+test('the bar is the kit markup: the home link alone, above the h1', async ({
   page,
   startStatus,
 }) => {
   await open(page, startStatus, 1280);
+  await expect(page.locator('link[rel="stylesheet"][href="/status/suite.css"]')).toHaveCount(1);
   const bar = page.locator('header.suite-bar');
-  await expect(bar.locator('.suite-home')).toHaveAttribute('href', SUITE.url);
+  await expect(bar.locator(':scope > *')).toHaveCount(1);
+  await expect(bar.locator(':scope > a.suite-home')).toHaveAttribute('href', SUITE.url);
   await expect(bar.locator('.suite-home')).toHaveText(SUITE.name);
-  await expect(bar.locator('.navlink')).toHaveText(['Home', ...SUITE.apps.map((a) => a.name)]);
-  await expect(bar.locator('.navlink[aria-current="true"]')).toHaveText('Docs');
-  await expect(bar.locator('.suite-menu')).toBeHidden();
+  await expect(bar.locator('.suite-home > img.suite-mark')).toHaveCount(1);
+  await expect(bar.locator('.navlink, .suite-switch, .suite-avatar, details, nav')).toHaveCount(0);
   const box = await bar.boundingBox();
-  expect(box && [box.x, box.y, box.width, box.height]).toEqual([0, 0, 1280, 56]);
+  expect(box && [box.x, box.y, box.width, box.height]).toEqual([0, 0, 1280, 57]);
   const heading = await page.locator('h1').boundingBox();
-  expect(heading!.y).toBeGreaterThan(56);
+  expect(heading!.y).toBeGreaterThan(57);
   await expect(page).toHaveTitle(`${await page.locator('#title').innerText()} - ${SUITE.name}`);
 });
 
-test('below 40rem the switcher folds into one menu button', async ({ page, startStatus }) => {
-  await open(page, startStatus, 393);
-  await expect(page.locator('.suite-links')).toBeHidden();
-  const summary = page.locator('.suite-menu > summary');
-  await expect(summary).toHaveText('Docs');
-  await expect(page.locator('.menu-list')).toBeHidden();
-  await summary.click();
-  await expect(page.locator('.menu-item')).toHaveText(['Home', ...SUITE.apps.map((a) => a.name)]);
-  await expect(page.locator('.menu-item[aria-current="true"]')).toHaveText('Docs');
+test('a suite whose kit cannot be loaded shows no bar', async ({ page, startStatus }) => {
+  await page.route('**/status/suite.css', (route) => route.abort());
+  await open(page, startStatus, 1280);
+  await expect(page.locator('.suite-bar')).toHaveCount(0);
+  await expect(page.locator('body')).toHaveCSS('max-width', '1024px');
+});
+
+test('the page theme reaches the kit: surface, text and focus ring', async ({
+  page,
+  startStatus,
+}) => {
+  await open(page, startStatus, 393, {
+    theme: {
+      scheme: 'dark',
+      primary: '#ffb300',
+      tokens: { card: '#28333d', 'on-surface': '#eeeeee' },
+    },
+  });
+  await expect(page.locator('.suite-bar')).toHaveCSS('background-color', 'rgb(40, 51, 61)');
+  await expect(page.locator('.suite-home')).toHaveCSS('color', 'rgb(238, 238, 238)');
+  // The page moves focus to the h1, so keyboard modality first, then the link.
+  await page.keyboard.press('Shift+Tab');
+  await page.locator('.suite-home').focus();
+  await expect(page.locator('.suite-home')).toHaveCSS('outline-color', 'rgb(255, 179, 0)');
 });
 
 test('below 24rem the wordmark hides behind the mark but still names the link', async ({
@@ -127,12 +140,11 @@ for (const width of [320, 393, 768, 1280]) {
       startStatus,
     }) => {
       await open(page, startStatus, width, { theme: { scheme } });
-      if (width < 640) await page.locator('.suite-menu > summary').click();
       const results = await new AxeBuilder({ page }).analyze();
       expect(results.violations.map((v) => v.id)).toEqual([]);
       const problems = await page.evaluate(() => {
         const out: string[] = [];
-        for (const el of document.querySelectorAll('.suite-bar a, .suite-bar summary')) {
+        for (const el of document.querySelectorAll('.suite-bar a')) {
           const r = el.getBoundingClientRect();
           if (r.width === 0) continue;
           if (r.width < 44 || r.height < 44) out.push(`small ${el.textContent}`);
