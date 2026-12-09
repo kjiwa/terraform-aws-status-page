@@ -2,13 +2,6 @@ name: terraform
 
 on:
   pull_request:
-    paths:
-      - 'modules/**'
-      - '.tflint.hcl'
-      - '.terraform-version'
-      - '.pre-commit-config.yaml'
-      - '.github/workflows/terraform.yml'
-      - 'scripts/**'
   push:
     branches: [main]
     paths:

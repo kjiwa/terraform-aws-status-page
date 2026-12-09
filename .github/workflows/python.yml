@@ -2,11 +2,6 @@ name: python
 
 on:
   pull_request:
-    paths:
-      - 'modules/*/lambda/**'
-      - 'build/web/tests/fixtures/**'
-      - 'requirements-dev.txt'
-      - 'pyproject.toml'
   push:
     branches: [main]
     paths:
