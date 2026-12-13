@@ -46,6 +46,9 @@ updates:
 
   - package-ecosystem: npm
     directory: /build/web
+    # A new release waits, so a compromised one can be pulled before it ships.
+    cooldown:
+      default-days: 7
     schedule:
       interval: weekly
     groups:
