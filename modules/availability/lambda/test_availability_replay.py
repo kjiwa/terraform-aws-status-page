@@ -90,8 +90,14 @@ class World:
             }
         )
 
-    def refresh(self, start_s):
-        self.refreshes.append({"StartTime": at(start_s), "Status": "Successful"})
+    def refresh(self, start_s, refresh_id=None):
+        self.refreshes.append(
+            {
+                "InstanceRefreshId": refresh_id,
+                "StartTime": at(start_s),
+                "Status": "Successful",
+            }
+        )
 
     def activity(self, start_s, description, cause):
         self.activities.append(
@@ -397,6 +403,54 @@ class DeploymentReplay(ReplayCase):
         self.world.deployment(480, "autoscaling")
         self.world.replay()
         self.assertEpisode("instance-refresh", True)
+
+
+class RefreshReasonReplay(ReplayCase):
+    REASON = "i-0000000000000001 runs an AMI 15 days old; the limit is 14"
+
+    def replay_refresh(self, marker_refresh_id):
+        self.world.refresh(285, "refresh-1")
+        self.world.marker(
+            availability.REFRESH_REASON_PARAM,
+            284,
+            refresh_id=marker_refresh_id,
+            reason=self.REASON,
+        )
+        self.world.replay()
+        self.assertEpisode("instance-refresh", True)
+
+    def assertReason(self, present):
+        for _subject, body in self.world.emails:
+            self.assertEqual(f"Reason: {self.REASON}" in body, present, body)
+
+    def test_matching_refresh_adds_reason_to_both_emails(self):
+        self.replay_refresh("refresh-1")
+        self.assertEqual(len(self.world.emails), 2)
+        self.assertReason(True)
+        self.assertIn("Cause: instance-refresh.\nReason:", self.world.emails[0][1])
+        self.assertIn("Cause: instance-refresh.\nReason:", self.world.emails[1][1])
+
+    def test_other_refresh_id_adds_no_reason(self):
+        self.replay_refresh("refresh-2")
+        self.assertReason(False)
+
+    def test_absent_marker_adds_no_reason(self):
+        self.world.refresh(285, "refresh-1")
+        self.world.replay()
+        self.assertEpisode("instance-refresh", True)
+        self.assertReason(False)
+
+    def test_marker_for_another_cause_adds_no_reason(self):
+        self.world.marker(
+            availability.REFRESH_REASON_PARAM,
+            284,
+            refresh_id="refresh-1",
+            reason=self.REASON,
+        )
+        self.world.deployment(270, "user")
+        self.world.replay()
+        self.assertEpisode("deploy", True)
+        self.assertReason(False)
 
 
 class ScalingActivityReplay(ReplayCase):

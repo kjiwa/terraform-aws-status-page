@@ -46,7 +46,9 @@ episode's cause never depends on what was visible when the alarm fired:
                          a person or a rollback (DELIBERATE_DEPLOYMENT_CREATORS)
                          around the outage. Deployments the ASG creates for
                          every launched instance are consequences, not causes.
-  6. instance-refresh -- pulled: the ASG's instance-refresh history.
+  6. instance-refresh -- pulled: the ASG's instance-refresh history. When the
+                         ami_refresh marker names one of the matching
+                         refreshes, the emails add its Reason line.
   7. capacity-change  -- pulled: an ASG scaling activity caused by a change of
                          desired capacity.
   8. health-replace   -- pulled: an ASG replacement of an unhealthy instance
@@ -93,6 +95,7 @@ CODEDEPLOY_DEPLOYMENT_GROUP = os.environ["CODEDEPLOY_DEPLOYMENT_GROUP"]
 LAST_RIGHTSIZE_PARAM = os.environ["LAST_RIGHTSIZE_PARAM"]
 LAST_HEALTH_WATCHDOG_PARAM = os.environ["LAST_HEALTH_WATCHDOG_PARAM"]
 LAST_BACKUP_SNAPSHOT_PARAM = os.environ["LAST_BACKUP_SNAPSHOT_PARAM"]
+REFRESH_REASON_PARAM = os.environ["REFRESH_REASON_PARAM"]
 DELIBERATE_DEPLOYMENT_CREATORS = {
     c for c in os.environ["DELIBERATE_DEPLOYMENT_CREATORS"].split(",") if c
 }
@@ -457,6 +460,7 @@ def handle_down(detail):
     else:
         lines.append(f"Cause: {cause}.")
         subject = f"[{NAME_PREFIX}] DOWN - {cause}"
+    lines.extend(reason_lines(cause, started, now))
     lines.append("A RECOVERED email with the outage duration will follow.")
 
     notify(subject, "\n".join(lines))
@@ -523,6 +527,7 @@ def recovery_body(started, ended, duration_s, cause, old, new, facts, activity):
         f"{SITE_URL} RECOVERED after {fmt_duration(duration_s)} (down {iso(started)} - {iso(ended)})."
     ]
     lines.append(f"Cause: {cause}.")
+    lines.extend(reason_lines(cause, started, ended))
     if old:
         lines.append(
             f"Reclaimed: {old['id']} ({old['type']}, {old['az']}, {old['arch']})."
@@ -711,20 +716,44 @@ def recent_deployment(since, until):
     return history_matches("recent_deployment", check)
 
 
-def recent_instance_refresh(since, until):
-    """True if the ASG has an instance refresh whose StartTime falls between
-    `since` and `until`.
-    """
+def refreshes_between(since, until):
+    """The ASG's instance refreshes whose StartTime falls between `since` and
+    `until`. Raises on an API failure."""
+    r = autoscaling.describe_instance_refreshes(AutoScalingGroupName=ASG_NAME)
+    return [
+        refresh
+        for refresh in r.get("InstanceRefreshes", [])
+        if refresh.get("StartTime") and since <= refresh["StartTime"] <= until
+    ]
 
-    def check():
-        r = autoscaling.describe_instance_refreshes(AutoScalingGroupName=ASG_NAME)
-        return any(
-            since <= refresh["StartTime"] <= until
-            for refresh in r.get("InstanceRefreshes", [])
-            if refresh.get("StartTime")
+
+def recent_instance_refresh(since, until):
+    """True if the ASG has an instance refresh started between `since` and
+    `until`."""
+    return history_matches(
+        "recent_instance_refresh", lambda: bool(refreshes_between(since, until))
+    )
+
+
+def reason_lines(cause, started, ended):
+    """The email's Reason line when an instance refresh caused the outage and
+    the ami_refresh marker names one of the refreshes in the attribution
+    window, else []. A refresh nothing wrote a marker for (one Terraform
+    started) has no reason."""
+    if cause != "instance-refresh":
+        return []
+
+    def read():
+        marker = load_marker(REFRESH_REASON_PARAM)
+        if not marker.get("reason"):
+            return []
+        since = started - datetime.timedelta(seconds=PULLED_ATTRIBUTION_WINDOW_S)
+        ids = {r.get("InstanceRefreshId") for r in refreshes_between(since, ended)}
+        return (
+            [f"Reason: {marker['reason']}"] if marker.get("refresh_id") in ids else []
         )
 
-    return history_matches("recent_instance_refresh", check)
+    return tolerant("reason_lines", read, [])
 
 
 def recent_scaling_cause(since, until, cause_fragment):

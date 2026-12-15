@@ -72,6 +72,7 @@ for _var, _val in [
     ("LAST_RIGHTSIZE_PARAM", "/test/last-rightsize"),
     ("LAST_HEALTH_WATCHDOG_PARAM", "/test/last-health-watchdog"),
     ("LAST_BACKUP_SNAPSHOT_PARAM", "/test/last-backup-snapshot"),
+    ("REFRESH_REASON_PARAM", "/test/refresh-reason"),
     ("DELIBERATE_DEPLOYMENT_CREATORS", "user,codeDeployRollback"),
 ]:
     os.environ.setdefault(_var, _val)
