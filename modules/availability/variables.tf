@@ -75,7 +75,7 @@ variable "codedeploy" {
 }
 
 variable "markers" {
-  description = "Optional SSM parameters holding the writers' cause-attribution markers, keyed rightsize, health_watchdog or backup_snapshot. Read by the availability Lambda."
+  description = "Optional SSM parameters holding the writers' cause-attribution markers, keyed rightsize, health_watchdog, backup_snapshot or ami_refresh. Read by the availability Lambda."
   type = map(object({
     name = string
     arn  = string
@@ -84,8 +84,8 @@ variable "markers" {
   nullable = false
 
   validation {
-    condition     = alltrue([for key in keys(var.markers) : contains(["rightsize", "health_watchdog", "backup_snapshot"], key)])
-    error_message = "markers may be keyed only rightsize, health_watchdog and backup_snapshot, the markers the availability function reads."
+    condition     = alltrue([for key in keys(var.markers) : contains(["rightsize", "health_watchdog", "backup_snapshot", "ami_refresh"], key)])
+    error_message = "markers may be keyed only rightsize, health_watchdog, backup_snapshot and ami_refresh, the markers the availability function reads."
   }
 
   validation {

@@ -229,6 +229,7 @@ run "markers_omitted_leaves_params_empty_and_no_statement" {
       aws_lambda_function.availability.environment[0].variables["LAST_RIGHTSIZE_PARAM"] == "",
       aws_lambda_function.availability.environment[0].variables["LAST_HEALTH_WATCHDOG_PARAM"] == "",
       aws_lambda_function.availability.environment[0].variables["LAST_BACKUP_SNAPSHOT_PARAM"] == "",
+      aws_lambda_function.availability.environment[0].variables["REFRESH_REASON_PARAM"] == "",
     ])
     error_message = "Omitted markers must reach the function as empty parameter names"
   }
@@ -256,6 +257,7 @@ run "one_marker_reaches_env_and_policy" {
       aws_lambda_function.availability.environment[0].variables["LAST_RIGHTSIZE_PARAM"] == "/example-site/rightsize/last",
       aws_lambda_function.availability.environment[0].variables["LAST_HEALTH_WATCHDOG_PARAM"] == "",
       aws_lambda_function.availability.environment[0].variables["LAST_BACKUP_SNAPSHOT_PARAM"] == "",
+      aws_lambda_function.availability.environment[0].variables["REFRESH_REASON_PARAM"] == "",
     ])
     error_message = "Only the supplied marker name may reach the function"
   }
@@ -265,6 +267,31 @@ run "one_marker_reaches_env_and_policy" {
       "arn:aws:ssm:us-east-1:123456789012:parameter/example-site/rightsize/last",
     ])
     error_message = "The Markers statement must list only the supplied marker ARN"
+  }
+}
+
+run "ami_refresh_marker_reaches_env_and_policy" {
+  command = plan
+
+  variables {
+    markers = {
+      ami_refresh = {
+        name = "/example-site/ami-updater/refresh-reason"
+        arn  = "arn:aws:ssm:us-east-1:123456789012:parameter/example-site/ami-updater/refresh-reason"
+      }
+    }
+  }
+
+  assert {
+    condition     = aws_lambda_function.availability.environment[0].variables["REFRESH_REASON_PARAM"] == "/example-site/ami-updater/refresh-reason"
+    error_message = "The ami_refresh marker name must reach the function as REFRESH_REASON_PARAM"
+  }
+
+  assert {
+    condition = [for s in data.aws_iam_policy_document.availability.statement : s.resources if s.sid == "Markers"][0] == toset([
+      "arn:aws:ssm:us-east-1:123456789012:parameter/example-site/ami-updater/refresh-reason",
+    ])
+    error_message = "The Markers statement must grant read on the ami_refresh marker"
   }
 }
 

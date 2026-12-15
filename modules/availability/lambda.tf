@@ -55,6 +55,7 @@ resource "aws_lambda_function" "availability" {
       LAST_RIGHTSIZE_PARAM           = try(var.markers.rightsize.name, "")
       LAST_HEALTH_WATCHDOG_PARAM     = try(var.markers.health_watchdog.name, "")
       LAST_BACKUP_SNAPSHOT_PARAM     = try(var.markers.backup_snapshot.name, "")
+      REFRESH_REASON_PARAM           = try(var.markers.ami_refresh.name, "")
       DELIBERATE_DEPLOYMENT_CREATORS = join(",", try(var.codedeploy.deliberate_creators, []))
     }
   }

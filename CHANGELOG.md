@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.16.0
+
+### Added
+
+- `modules/availability`: `markers` accepts a fourth key, `ami_refresh`, the SSM parameter keel's ami-updater writes with `{"time", "refresh_id", "reason"}` when it starts an instance refresh. The function reads it as `REFRESH_REASON_PARAM` under the existing read-only `Markers` statement. When an outage is attributed to `instance-refresh` and the marker's `refresh_id` is one of the refreshes in the attribution window, the DOWN and RECOVERED emails add `Reason: ...` after the Cause line. A refresh with no marker, an empty or unreadable marker, or another refresh id leaves the emails unchanged.
+
+### Upgrade
+
+- Optional: omit the key and nothing changes.
+
 ## v0.15.0
 
 ### Added
