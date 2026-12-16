@@ -38,6 +38,15 @@ variables {
   }
 }
 
+run "probe_has_cpu_headroom" {
+  command = plan
+
+  assert {
+    condition     = aws_lambda_function.availability.memory_size == 512
+    error_message = "The canary needs 512 MB: Lambda CPU scales with memory, and a throttled probe measures the function."
+  }
+}
+
 run "names_derive_from_prefix" {
   command = plan
 

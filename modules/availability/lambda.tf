@@ -28,8 +28,8 @@ resource "aws_lambda_function" "availability" {
   handler          = "availability.handler"
   filename         = data.archive_file.availability.output_path
   source_code_hash = data.archive_file.availability.output_base64sha256
-  memory_size      = 128
-  timeout          = 60 # probe is 8s; the episode path makes about eight sequential history calls, each bounded at 8s
+  memory_size      = 512 # CPU scales with memory; at 128 MB the probe's TLS handshake is throttled and LatencyMs measures the function
+  timeout          = 60  # probe is 8s; the episode path makes about eight sequential history calls, each bounded at 8s
 
   # The schedule can invoke within seconds of creation; without this the
   # runtime auto-creates the log group first and Terraform's create conflicts.

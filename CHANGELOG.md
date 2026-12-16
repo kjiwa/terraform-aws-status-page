@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.16.1
+
+### Changed
+
+- `modules/availability`: the function runs with 512 MB where it had 128. Lambda CPU scales with memory, and at 128 MB the probe's TLS handshake was throttled, so `LatencyMs` moved in 20 ms steps with the execution environment the probe landed in, and the function used 114 of its 128 MB. Measured on one deployment: p50 71 to 35 ms and p90 87 to 43 ms, and the function's duration 319 to 87 ms, so the billed GB-seconds stay about level.
+
+### Upgrade
+
+- Apply. `LatencyMs` steps down at the apply, so a latency chart shows a discontinuity there.
+
 ## v0.16.0
 
 ### Added
