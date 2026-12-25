@@ -1437,6 +1437,135 @@ class ReliabilityNowKeysTests(unittest.TestCase):
         mock_planned.assert_called_once_with(days=1, now=x, episode_log=None)
 
 
+class ReliabilityConcurrencyTests(unittest.TestCase):
+    """reliability()'s log, CodeDeploy and metric reads do not wait on each
+    other.
+    """
+
+    NOW = dt(2020, 1, 15, 12, 0, 0)
+
+    class GatedLog:
+        def __init__(self, gate):
+            self.gate = gate
+
+        def records(self, stream=None):
+            self.gate.wait(timeout=5)
+            return [
+                (
+                    1,
+                    episode(
+                        "2020-01-15T10:00:00Z", "2020-01-15T10:20:00Z", planned=True
+                    ),
+                )
+            ]
+
+    def _patches(self, on_metrics=lambda: None, on_deployments=lambda: None):
+        def get_metric_data(MetricDataQueries, StartTime, EndTime, ScanBy):
+            on_metrics()
+            r = ReliabilityNowKeysTests._fake_get_metric_data(
+                MetricDataQueries, StartTime, EndTime, ScanBy
+            )
+            for res in r["MetricDataResults"]:
+                if res["Id"] == "avg":
+                    res["Values"] = [0.5] * len(res["Values"])
+            return r
+
+        def list_deployments(**_):
+            on_deployments()
+            return {"deployments": ["d-1"]}
+
+        def batch_get_deployments(deploymentIds):
+            return {
+                "deploymentsInfo": [
+                    {
+                        "createTime": dt(2020, 1, 15, 8, 0),
+                        "completeTime": dt(2020, 1, 15, 8, 30),
+                        "creator": "user",
+                    }
+                ]
+            }
+
+        return (
+            mock.patch.object(
+                status.cloudwatch,
+                "get_metric_data",
+                side_effect=get_metric_data,
+                create=True,
+            ),
+            mock.patch.multiple(
+                status.codedeploy,
+                create=True,
+                list_deployments=list_deployments,
+                batch_get_deployments=batch_get_deployments,
+            ),
+        )
+
+    def _serial(self, log):
+        excluded = status.episode_windows(365, self.NOW, log)
+        excluded += status.codedeploy_windows(365, self.NOW)
+        return {
+            key: status.reliability_range(
+                spec,
+                status.reliability_query(
+                    self.NOW, spec["period_s"], spec["query_days"]
+                ),
+                self.NOW,
+                excluded,
+            )
+            for key, spec in status.RANGES.items()
+        }
+
+    def test_blocked_log_read_holds_back_no_other_read(self):
+        gate, metrics_read, deployments_read = (threading.Event() for _ in range(3))
+        metric_calls = []
+
+        def on_metrics():
+            metric_calls.append(None)
+            if len(metric_calls) == 3:
+                metrics_read.set()
+
+        cloudwatch, codedeploy = self._patches(on_metrics, deployments_read.set)
+        log = self.GatedLog(gate)
+        results = []
+        with cloudwatch, codedeploy:
+            worker = threading.Thread(
+                target=lambda: results.append(
+                    status.reliability(now=self.NOW, episode_log=log)
+                )
+            )
+            worker.start()
+            try:
+                early = (
+                    deployments_read.wait(timeout=1),
+                    metrics_read.wait(timeout=1),
+                )
+            finally:
+                gate.set()
+                worker.join(timeout=5)
+
+        with self._patches()[0], self._patches()[1]:
+            expected = self._serial(log)
+
+        self.assertEqual(early, (True, True))
+        self.assertEqual(list(results[0]["ranges"]), list(status.RANGES))
+        self.assertEqual(results[0]["ranges"], expected)
+        day = results[0]["ranges"]["24h"]
+        self.assertNotEqual(day["uptime"], day["uptime_excl_planned"])
+
+    def test_a_failing_metric_query_raises(self):
+        with (
+            mock.patch.object(status, "planned_windows", return_value=[]),
+            mock.patch.object(
+                status.cloudwatch,
+                "get_metric_data",
+                side_effect=RuntimeError("boom"),
+                create=True,
+            ),
+            self.assertRaisesRegex(RuntimeError, "boom"),
+        ):
+            status.reliability(now=self.NOW)
+
+
 class ImageSourceAmiFallbackTests(unittest.TestCase):
     """image(architectures) -- the source AMI description lookup is best-effort;
     Amazon deregistering an old AL2023 source AMI must degrade to the
@@ -2621,11 +2750,12 @@ class ChangesDowntimeTests(unittest.TestCase):
     opens an episode still shows its measured seconds in down_s.
     """
 
-    def _run(self, changes, points_by_period=None):
+    def _run(self, changes, points_by_period=None, on_call=lambda: None):
         points_by_period = points_by_period or {}
         calls = []
 
         def fake_get_metric_data(MetricDataQueries, StartTime, EndTime, ScanBy):
+            on_call()
             period = MetricDataQueries[0]["MetricStat"]["Period"]
             calls.append((period, StartTime, EndTime))
             pts = [
@@ -2725,6 +2855,39 @@ class ChangesDowntimeTests(unittest.TestCase):
         self.assertEqual(by_id["mid-1"], 60)
         self.assertEqual(by_id["mid-2"], 0)
         self.assertIsNone(by_id["old"])
+
+    def test_reads_the_tiers_concurrently(self):
+        barrier = threading.Barrier(2, timeout=1)
+        lock = threading.Lock()
+        active, peak = [], []
+
+        def on_call():
+            with lock:
+                active.append(None)
+                peak.append(len(active))
+            try:
+                barrier.wait()
+            except threading.BrokenBarrierError:
+                pass
+            finally:
+                with lock:
+                    active.pop()
+
+        got, _ = self._run(
+            [
+                change("2026-09-10T10:00:00Z", id="recent"),
+                change("2026-08-16T10:00:00Z", id="mid"),
+            ],
+            {
+                60: [(dt(2026, 9, 10, 10, 0), 0.5)],
+                300: [(dt(2026, 8, 16, 9, 55), 0.6)],
+            },
+            on_call,
+        )
+        self.assertGreater(max(peak), 1)
+        self.assertEqual(
+            {c["id"]: c["down_s"] for c in got}, {"recent": 30, "mid": 120}
+        )
 
     def test_change_without_duration_uses_slack_around_at(self):
         pts = [(dt(2026, 9, 10, 10, 0), 0.0)]

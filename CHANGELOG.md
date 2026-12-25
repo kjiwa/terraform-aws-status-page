@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.18.2
+
+### Changed
+
+- `modules/status`: the reliability section's log, CodeDeploy and metric reads, and the changes section's per-tier metric reads, run concurrently, not one after another.
+
+### Upgrade
+
+- Apply. No input changes.
+
 ## v0.18.1
 
 ### Changed
