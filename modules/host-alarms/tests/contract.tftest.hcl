@@ -29,11 +29,6 @@ run "names_derive_from_prefix" {
   }
 
   assert {
-    condition     = aws_cloudwatch_dashboard.availability.dashboard_name == "example-site-availability"
-    error_message = "Dashboard name"
-  }
-
-  assert {
     condition = alltrue([
       aws_cloudwatch_query_definition.downtime_by_cause.name == "example-site/downtime-by-cause",
       aws_cloudwatch_query_definition.episodes.name == "example-site/outage-episodes",
@@ -48,16 +43,34 @@ run "names_derive_from_prefix" {
   }
 }
 
-run "dashboard_uses_namespace" {
+run "dashboard_is_off_by_default" {
   command = plan
 
   assert {
-    condition     = strcontains(aws_cloudwatch_dashboard.availability.dashboard_body, "\"ExampleSite\",\"SiteUp\"")
+    condition     = length(aws_cloudwatch_dashboard.availability) == 0
+    error_message = "Dashboard must not exist unless dashboard_enabled"
+  }
+}
+
+run "dashboard_uses_namespace" {
+  command = plan
+
+  variables {
+    dashboard_enabled = true
+  }
+
+  assert {
+    condition     = aws_cloudwatch_dashboard.availability[0].dashboard_name == "example-site-availability"
+    error_message = "Dashboard name"
+  }
+
+  assert {
+    condition     = strcontains(aws_cloudwatch_dashboard.availability[0].dashboard_body, "\"ExampleSite\",\"SiteUp\"")
     error_message = "Dashboard must read SiteUp from metric_namespace"
   }
 
   assert {
-    condition     = strcontains(aws_cloudwatch_dashboard.availability.dashboard_body, "/aws/events/example-site-spot-interruptions")
+    condition     = strcontains(aws_cloudwatch_dashboard.availability[0].dashboard_body, "/aws/events/example-site-spot-interruptions")
     error_message = "Dashboard must query the Spot log group"
   }
 }
@@ -91,9 +104,23 @@ run "episodes_queries_read_only_the_episodes_stream" {
     condition = alltrue([
       strcontains(aws_cloudwatch_query_definition.downtime_by_cause.query_string, "filter @logStream = \"episodes\""),
       strcontains(aws_cloudwatch_query_definition.episodes.query_string, "filter @logStream = \"episodes\""),
-      strcontains(aws_cloudwatch_dashboard.availability.dashboard_body, "Recent outage episodes"),
-      strcontains(aws_cloudwatch_dashboard.availability.dashboard_body, "filter @logStream = \\\"episodes\\\" | fields"),
     ])
-    error_message = "Dashboard table and saved episodes queries must filter @logStream to the episodes stream"
+    error_message = "Saved episodes queries must filter @logStream to the episodes stream"
+  }
+}
+
+run "dashboard_table_reads_only_the_episodes_stream" {
+  command = plan
+
+  variables {
+    dashboard_enabled = true
+  }
+
+  assert {
+    condition = alltrue([
+      strcontains(aws_cloudwatch_dashboard.availability[0].dashboard_body, "Recent outage episodes"),
+      strcontains(aws_cloudwatch_dashboard.availability[0].dashboard_body, "filter @logStream = \\\"episodes\\\" | fields"),
+    ])
+    error_message = "Dashboard table must filter @logStream to the episodes stream"
   }
 }

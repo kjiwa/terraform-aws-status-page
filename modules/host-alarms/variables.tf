@@ -28,6 +28,12 @@ variable "backup_enabled" {
   type        = bool
 }
 
+variable "dashboard_enabled" {
+  description = "Whether to create the <prefix>-availability CloudWatch dashboard: availability, outages, canary latency, Spot interruptions and recent episodes. A dashboard beyond the account's, or organization's, free three is billed per month."
+  type        = bool
+  default     = false
+}
+
 variable "host_metrics_enabled" {
   description = "Whether the instance publishes disk metrics to metric_namespace. Gates every disk alarm."
   type        = bool
