@@ -902,15 +902,20 @@ def reliability(now=None, keys=None, episode_log=None):
     now = now or datetime.datetime.now(datetime.UTC)
     keys = keys or list(RANGES)
     excl_days = max(RANGES[k]["window_days"] for k in keys)
-    excl_windows = planned_windows(days=excl_days, now=now, episode_log=episode_log)
 
     # Queries are deduplicated by (period_s, query_days): 30d/90d/1y all name
     # the same pair in RANGES and so share one GetMetricData call rather than
     # issuing three identical ones.
-    query_args = dict.fromkeys(
-        (RANGES[k]["period_s"], RANGES[k]["query_days"]) for k in keys
+    query_args = list(
+        dict.fromkeys((RANGES[k]["period_s"], RANGES[k]["query_days"]) for k in keys)
     )
-    series_by_query = {args: reliability_query(now, *args) for args in query_args}
+    excl_windows, *series = run_concurrently(
+        functools.partial(
+            planned_windows, days=excl_days, now=now, episode_log=episode_log
+        ),
+        *(functools.partial(reliability_query, now, *args) for args in query_args),
+    )
+    series_by_query = dict(zip(query_args, series))
     ranges = {
         key: reliability_range(
             RANGES[key],
@@ -1012,7 +1017,11 @@ def planned_windows(days=INCIDENTS_LOOKBACK_DAYS, now=None, episode_log=None):
     anchored to the live edge.
     """
     now = now or datetime.datetime.now(datetime.UTC)
-    return episode_windows(days, now, episode_log) + codedeploy_windows(days, now)
+    episodes, deployments = run_concurrently(
+        functools.partial(episode_windows, days, now, episode_log),
+        functools.partial(codedeploy_windows, days, now),
+    )
+    return episodes + deployments
 
 
 def episode_windows(days, now=None, episode_log=None):
@@ -1518,6 +1527,17 @@ def siteup_averages(start, end, period_s):
     return list(zip(res["Timestamps"], res["Values"]))
 
 
+def tier_series(period_s, items):
+    """siteup_averages() spanning one retention tier's (change, start, end)
+    items.
+    """
+    qstart = floor_utc(min(s for _, s, _ in items), period_s)
+    qend = floor_utc(max(e for _, _, e in items), period_s) + datetime.timedelta(
+        seconds=period_s
+    )
+    return siteup_averages(qstart, qend, period_s)
+
+
 def attach_change_downtime(recorded, now):
     """Populate `down_s` on each change via one GetMetricData call per
     CloudWatch retention tier (60 s under 15 days, 300 s under 63 days).
@@ -1538,11 +1558,11 @@ def attach_change_downtime(recorded, now):
         else:
             by_period[period_s].append((c, win_start, win_end))
 
-    for period_s, items in by_period.items():
+    series_by_tier = run_concurrently(
+        *(functools.partial(tier_series, *tier) for tier in by_period.items())
+    )
+    for (period_s, items), series in zip(by_period.items(), series_by_tier):
         period_td = datetime.timedelta(seconds=period_s)
-        qstart = floor_utc(min(s for _, s, _ in items), period_s)
-        qend = floor_utc(max(e for _, _, e in items), period_s) + period_td
-        series = siteup_averages(qstart, qend, period_s)
         for c, win_start, win_end in items:
             overlapping = [
                 avg for ts, avg in series if ts < win_end and ts + period_td > win_start
@@ -2678,6 +2698,15 @@ def host_metrics(now=None, keys=None):
 
 
 # --- helpers -------------------------------------------------------------------------------
+
+
+def run_concurrently(*calls):
+    """Each zero-argument call's result, in argument order, all run at once. A
+    failure raises the first failing call's exception in that order.
+    """
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(calls))) as pool:
+        futures = [pool.submit(call) for call in calls]
+        return [future.result() for future in futures]
 
 
 def iso(dt):
