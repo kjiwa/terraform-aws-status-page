@@ -2319,6 +2319,80 @@ class EpisodeWindowsTests(unittest.TestCase):
             self.assertEqual(status.episode_windows(1), [])
 
 
+class FakeCodeDeploy:
+    """Two list_deployments pages over `count` deployments. batch_get waits at
+    a barrier for the other chunks' calls, so `peak` records how many calls
+    were in flight together; a serial reader breaks the barrier and peaks at 1.
+    """
+
+    def __init__(self, count, failing_id=None):
+        self.ids = [f"d-{i:03d}" for i in range(count)]
+        self.failing_id = failing_id
+        self.barrier = threading.Barrier(len(range(0, count, 25)), timeout=1)
+        self.lock = threading.Lock()
+        self.active = 0
+        self.peak = 0
+
+    def list_deployments(self, nextToken=None, **_):
+        if nextToken:
+            return {"deployments": self.ids[30:]}
+        return {"deployments": self.ids[:30], "nextToken": "page-2"}
+
+    def batch_get_deployments(self, deploymentIds):
+        with self.lock:
+            self.active += 1
+            self.peak = max(self.peak, self.active)
+        try:
+            self.barrier.wait()
+        except threading.BrokenBarrierError:
+            pass
+        finally:
+            with self.lock:
+                self.active -= 1
+        if self.failing_id in deploymentIds:
+            raise RuntimeError("boom")
+        return {"deploymentsInfo": [self.info(i) for i in deploymentIds]}
+
+    @staticmethod
+    def info(deployment_id):
+        n = int(deployment_id.removeprefix("d-"))
+        created = dt(2026, 7, 1) + datetime.timedelta(hours=n)
+        return {
+            "createTime": created,
+            "completeTime": created + datetime.timedelta(minutes=5),
+            "creator": "autoscaling" if n % 10 == 0 else "user",
+        }
+
+    def patch(self):
+        return mock.patch.multiple(
+            status.codedeploy,
+            create=True,
+            list_deployments=self.list_deployments,
+            batch_get_deployments=self.batch_get_deployments,
+        )
+
+
+class CodeDeployWindowsTests(unittest.TestCase):
+    """codedeploy_windows(days) -- the CodeDeploy half of planned_windows()."""
+
+    def test_reads_detail_chunks_concurrently_in_id_order(self):
+        fake = FakeCodeDeploy(60)
+        with fake.patch():
+            windows = status.codedeploy_windows(365)
+        expected = [
+            (info["createTime"], info["completeTime"])
+            for info in map(fake.info, fake.ids)
+            if info["creator"] == "user"
+        ]
+        self.assertGreater(fake.peak, 1)
+        self.assertEqual(windows, expected)
+
+    def test_one_failing_chunk_degrades_to_empty_list(self):
+        fake = FakeCodeDeploy(60, failing_id="d-030")
+        with fake.patch():
+            self.assertEqual(status.codedeploy_windows(365), [])
+
+
 class IncidentsPlannedDefaultTests(unittest.TestCase):
     """incidents() reads `planned` from the episode as written: records from
     before the producer emitted it default to unplanned, whatever their cause,

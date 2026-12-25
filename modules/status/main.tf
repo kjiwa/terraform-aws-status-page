@@ -88,11 +88,10 @@ resource "aws_lambda_function" "status" {
   handler          = "status.handler"
   filename         = data.archive_file.status.output_path
   source_code_hash = data.archive_file.status.output_base64sha256
-  # Lambda scales vCPU with memory; the panel fan-out in lambda/status.py is
-  # CPU-bound waiting on network I/O across threads, so roughly 4x the CPU at
-  # 512 MB cuts wall time by close to the same factor, leaving GB-seconds (and
-  # so cost) close to a wash while cold-start import time drops too.
-  memory_size = 512
+  # Lambda scales vCPU with memory, and the panel fan-out in lambda/status.py is
+  # CPU-bound: 1024 MB about halves a cold request's duration against 512 MB, so
+  # GB-seconds stay about level. 1769 MB, one full vCPU, gains little more.
+  memory_size = 1024
   timeout     = 20
 
   reserved_concurrent_executions = var.reserved_concurrency
