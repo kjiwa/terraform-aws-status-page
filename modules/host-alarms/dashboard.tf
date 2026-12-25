@@ -10,6 +10,8 @@ locals {
 # whatever time range the dashboard is set to (default 30 days).
 
 resource "aws_cloudwatch_dashboard" "availability" {
+  count = var.dashboard_enabled ? 1 : 0
+
   dashboard_name = "${var.name_prefix}-availability"
 
   dashboard_body = jsonencode({

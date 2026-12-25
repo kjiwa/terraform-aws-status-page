@@ -1,6 +1,6 @@
 # host-alarms
 
-Backup-failure alert, disk alarms, availability dashboard and saved queries.
+Backup-failure alert, disk alarms, saved queries and an optional availability dashboard.
 
 <!-- BEGIN_TF_DOCS -->
 ## Requirements
@@ -34,6 +34,7 @@ Backup-failure alert, disk alarms, availability dashboard and saved queries.
 | metric\_namespace | CloudWatch namespace the canary and the host publisher write to. The dashboard reads SiteUp and LatencyMs from it and the disk alarms read the disk metrics from it. | `string` | n/a | yes |
 | name\_prefix | Prefix for every resource name: <prefix>-backup-failure, <prefix>-availability, <prefix>-disk-used, <prefix>-disk-root-used, and the <prefix>/ saved query names. | `string` | n/a | yes |
 | spot\_interruptions\_log\_group\_name | Log group holding raw Spot interruption warnings, from modules/availability. Read by the dashboard and the saved queries. | `string` | n/a | yes |
+| dashboard\_enabled | Whether to create the <prefix>-availability CloudWatch dashboard: availability, outages, canary latency, Spot interruptions and recent episodes. A dashboard beyond the account's, or organization's, free three is billed per month. | `bool` | `false` | no |
 | disk\_alarm\_period\_seconds | Evaluation period of the disk alarms. Set it to at least twice the publish interval so a drifting timer never leaves an empty bucket. | `number` | `900` | no |
 | disk\_alarm\_used\_percent | Used-space percentage above which the disk alarms fire. | `number` | `85` | no |
 | host\_metrics\_enabled | Whether the instance publishes disk metrics to metric\_namespace. Gates every disk alarm. | `bool` | `true` | no |

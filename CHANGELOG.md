@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.17.0
+
+### Changed
+
+- `modules/host-alarms`: the availability dashboard is created only with the new input `dashboard_enabled = true` (default `false`), because a dashboard past the free three costs 3 USD a month and the status page shows the same data. The saved Logs Insights queries are created either way.
+
+### Upgrade
+
+- The plan destroys `<prefix>-availability` unless the caller sets `dashboard_enabled = true`. With it set, Terraform moves the dashboard to index `[0]` without a `moved` block and without replacing it.
+
 ## v0.16.1
 
 ### Changed
