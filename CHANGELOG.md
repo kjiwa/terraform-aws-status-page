@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.18.1
+
+### Changed
+
+- `modules/status`: the CodeDeploy deployment details behind the planned-downtime windows are read in concurrent 25-id batches, not one after another.
+- `modules/status`: the function runs with 1024 MB where it had 512. Lambda CPU scales with memory. Measured on one deployment, an uncached `/_status/public` request spent 6.2 to 8.6 s on `changes` and 6.0 to 7.3 s on `reliability` at 512 MB, against 3.3 s and 4.4 s at 1024 MB.
+
+### Upgrade
+
+- Apply. No input changes.
+
 ## v0.18.0
 
 ### Added

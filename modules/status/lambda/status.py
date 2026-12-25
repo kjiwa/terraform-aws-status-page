@@ -1071,22 +1071,30 @@ def codedeploy_windows(days, now=None):
                 break
             kwargs["nextToken"] = token
 
-        windows = []
-        for i in range(0, len(ids), 25):
-            details = codedeploy.batch_get_deployments(deploymentIds=ids[i : i + 25])[
-                "deploymentsInfo"
-            ]
-            for d in details:
-                if (
-                    d.get("createTime")
-                    and d.get("completeTime")
-                    and d.get("creator") in DELIBERATE_DEPLOYMENT_CREATORS
-                ):
-                    windows.append((d["createTime"], d["completeTime"]))
-        return windows
+        return [
+            (d["createTime"], d["completeTime"])
+            for d in deployment_details(ids)
+            if d.get("createTime")
+            and d.get("completeTime")
+            and d.get("creator") in DELIBERATE_DEPLOYMENT_CREATORS
+        ]
     except Exception as e:
         print(json.dumps({"codedeploy_windows_failed": failure_detail(e)}))
         return []
+
+
+def deployment_details(ids):
+    """BatchGetDeployments for every id, in id order, its 25-id chunks fetched
+    concurrently. Any chunk's failure raises, so no partial list is returned.
+    """
+
+    def fetch(chunk):
+        return codedeploy.batch_get_deployments(deploymentIds=chunk)["deploymentsInfo"]
+
+    chunks = [ids[i : i + 25] for i in range(0, len(ids), 25)]
+    # 10 is botocore's default connection pool size.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=10) as pool:
+        return [d for details in pool.map(fetch, chunks) for d in details]
 
 
 def parse_iso(ts):
