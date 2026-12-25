@@ -39,6 +39,7 @@ resource "aws_lambda_function" "availability" {
     variables = {
       SITE_URL                       = local.site_url
       CANARY_ENABLED                 = tostring(var.canary_enabled)
+      LATENCY_METRIC_ENABLED         = tostring(var.latency_metric_enabled)
       PLANNED_CAUSES                 = join(",", var.planned_causes == null ? local.deliberate_causes : var.planned_causes)
       ASG_NAME                       = var.asg_name
       SNS_TOPIC_ARN                  = aws_sns_topic.alerts.arn
