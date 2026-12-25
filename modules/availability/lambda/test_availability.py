@@ -14,8 +14,10 @@ Runnable two ways:
     python3 test_availability.py
 """
 
+import contextlib
 import datetime
 import importlib
+import io
 import json
 import os
 import sys
@@ -672,6 +674,42 @@ class ScheduledEventTests(unittest.TestCase):
         ):
             availability.handler({"detail-type": "Something Else"}, None)
         backfill.assert_not_called()
+
+
+class ProbeMetricTests(unittest.TestCase):
+    """LATENCY_METRIC_ENABLED drops LatencyMs from what the probe publishes,
+    not from what it logs.
+    """
+
+    def _probe(self, env):
+        response = mock.MagicMock()
+        response.__enter__.return_value.status = 200
+        cloudwatch = mock.Mock()
+        out = io.StringIO()
+        try:
+            with mock.patch.dict(os.environ, env):
+                importlib.reload(availability)
+            with (
+                mock.patch.object(availability, "cloudwatch", cloudwatch),
+                mock.patch("urllib.request.urlopen", return_value=response),
+                contextlib.redirect_stdout(out),
+            ):
+                availability.probe()
+        finally:
+            importlib.reload(availability)
+        metrics = cloudwatch.put_metric_data.call_args.kwargs["MetricData"]
+        return [m["MetricName"] for m in metrics], json.loads(out.getvalue())
+
+    def test_publishes_latency_when_unset_or_enabled(self):
+        for env in [{}, {"LATENCY_METRIC_ENABLED": "true"}]:
+            with self.subTest(env=env):
+                names, _ = self._probe(env)
+                self.assertEqual(names, ["SiteUp", "LatencyMs"])
+
+    def test_disabled_publishes_site_up_only_and_still_logs_ms(self):
+        names, record = self._probe({"LATENCY_METRIC_ENABLED": "false"})
+        self.assertEqual(names, ["SiteUp"])
+        self.assertIn("ms", record)
 
 
 class BackfillTests(unittest.TestCase):

@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.18.0
+
+### Added
+
+- `modules/availability`: input `latency_metric_enabled` (default `true`). Set it to `false` for a site with no status page and no dashboard, where nothing reads `LatencyMs` (0.30 USD a month): the probe then publishes `SiteUp` only and still logs `ms`.
+
+### Upgrade
+
+- Apply. No input changes.
+
 ## v0.17.1
 
 ### Changed

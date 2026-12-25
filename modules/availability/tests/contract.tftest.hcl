@@ -166,6 +166,28 @@ run "heartbeat_keeps_the_schedule" {
   }
 }
 
+run "latency_metric_defaults_on" {
+  command = plan
+
+  assert {
+    condition     = aws_lambda_function.availability.environment[0].variables["LATENCY_METRIC_ENABLED"] == "true"
+    error_message = "LATENCY_METRIC_ENABLED must default to true"
+  }
+}
+
+run "latency_metric_disabled" {
+  command = plan
+
+  variables {
+    latency_metric_enabled = false
+  }
+
+  assert {
+    condition     = aws_lambda_function.availability.environment[0].variables["LATENCY_METRIC_ENABLED"] == "false"
+    error_message = "LATENCY_METRIC_ENABLED must be false"
+  }
+}
+
 run "planned_causes_default_and_override" {
   command = plan
 

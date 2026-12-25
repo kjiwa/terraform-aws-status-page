@@ -1,9 +1,9 @@
 """Availability monitor for the monitored site. One function, four event sources:
 
 1. EventBridge schedule (every minute): probe the site end-to-end through
-   CloudFront and publish SiteUp / LatencyMs metrics, unconditionally --
-   see probe(). The site_down alarm is the single source of truth for
-   "down"; it watches SiteUp (alerts.tf).
+   CloudFront and publish the SiteUp metric, unconditionally, and
+   LatencyMs when enabled -- see probe(). The site_down alarm is the single
+   source of truth for "down"; it watches SiteUp (alerts.tf).
 2. EC2 Spot Instance Interruption Warning: enrich with instance details and
    stash in the SSM state parameter so the next outage can be attributed to
    the reclaim. No email here; the DOWN email carries the cause.
@@ -80,6 +80,7 @@ from botocore.config import Config
 
 SITE_URL = os.environ["SITE_URL"]
 CANARY_ENABLED = os.environ["CANARY_ENABLED"] == "true"
+LATENCY_METRIC_ENABLED = os.environ.get("LATENCY_METRIC_ENABLED", "true") == "true"
 ASG_NAME = os.environ["ASG_NAME"]
 SNS_TOPIC_ARN = os.environ["SNS_TOPIC_ARN"]
 STATE_PARAM = os.environ["STATE_PARAM"]
@@ -219,7 +220,7 @@ def probe():
     latency_ms = (time.monotonic() - start) * 1000
 
     metrics = [{"MetricName": "SiteUp", "Value": up, "Unit": "None"}]
-    if code is not None:
+    if LATENCY_METRIC_ENABLED and code is not None:
         metrics.append(
             {"MetricName": "LatencyMs", "Value": latency_ms, "Unit": "Milliseconds"}
         )

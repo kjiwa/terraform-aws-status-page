@@ -29,6 +29,12 @@ variable "canary_enabled" {
   default     = true
 }
 
+variable "latency_metric_enabled" {
+  description = "If false the probe publishes SiteUp only, saving LatencyMs's 0.30 USD a month. The status module's latency figures and the host-alarms dashboard read LatencyMs and go empty without it, so set false only for a site that has neither."
+  type        = bool
+  default     = true
+}
+
 variable "planned_causes" {
   description = "Outage causes recorded as planned, which the status page leaves out of its uptime series. Any of rightsize, deploy, instance-refresh, capacity-change and backup. Null plans every one of them; empty counts every outage."
   type        = list(string)
