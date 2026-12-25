@@ -682,22 +682,24 @@ class BackfillTests(unittest.TestCase):
     NOW = dt(2026, 7, 15, 12, 10, 30)
     MINUTE = dt(2026, 7, 15, 12, 8, 0)
 
-    def _run(self, timestamps):
+    def _run(self, datapoints):
         cloudwatch = mock.Mock()
-        cloudwatch.get_metric_data.return_value = {
-            "MetricDataResults": [
-                {"Timestamps": timestamps, "Values": [1.0] * len(timestamps)}
-            ]
-        }
+        cloudwatch.get_metric_statistics.return_value = {"Datapoints": datapoints}
         with mock.patch.object(availability, "cloudwatch", cloudwatch):
             availability.backfill(self.NOW)
+        cloudwatch.get_metric_data.assert_not_called()
         return cloudwatch
 
     def test_writes_zero_for_a_minute_with_no_datapoint(self):
         cloudwatch = self._run([])
-        query = cloudwatch.get_metric_data.call_args.kwargs
-        self.assertEqual(query["StartTime"], self.MINUTE)
-        self.assertEqual(query["EndTime"], self.MINUTE + datetime.timedelta(minutes=1))
+        cloudwatch.get_metric_statistics.assert_called_once_with(
+            Namespace=availability.METRIC_NAMESPACE,
+            MetricName="SiteUp",
+            StartTime=self.MINUTE,
+            EndTime=self.MINUTE + datetime.timedelta(minutes=1),
+            Period=60,
+            Statistics=["SampleCount"],
+        )
         cloudwatch.put_metric_data.assert_called_once_with(
             Namespace=availability.METRIC_NAMESPACE,
             MetricData=[
@@ -711,7 +713,7 @@ class BackfillTests(unittest.TestCase):
         )
 
     def test_writes_nothing_for_a_minute_that_has_a_datapoint(self):
-        cloudwatch = self._run([self.MINUTE])
+        cloudwatch = self._run([{"Timestamp": self.MINUTE, "SampleCount": 1.0}])
         cloudwatch.put_metric_data.assert_not_called()
 
 

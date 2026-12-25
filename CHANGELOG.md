@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.17.1
+
+### Changed
+
+- `modules/availability`: with `canary_enabled = false` the per-minute heartbeat backfill reads `SiteUp` with `GetMetricStatistics`, not `GetMetricData`. `GetMetricData` is billed for every metric requested (1,440 a day, about 0.44 USD a month), while `GetMetricStatistics` counts against CloudWatch's free 1 million API requests a month. The function's role gains `cloudwatch:GetMetricStatistics`.
+
+### Upgrade
+
+- Apply. No input changes.
+
 ## v0.17.0
 
 ### Changed

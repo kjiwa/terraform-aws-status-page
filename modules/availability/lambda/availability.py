@@ -254,22 +254,17 @@ def backfill(now=None):
     """
     now = now or datetime.datetime.now(datetime.UTC)
     minute = now.replace(second=0, microsecond=0) - BACKFILL_LAG
-    result = cloudwatch.get_metric_data(
-        MetricDataQueries=[
-            {
-                "Id": "sent",
-                "MetricStat": {
-                    "Metric": {"Namespace": METRIC_NAMESPACE, "MetricName": "SiteUp"},
-                    "Period": 60,
-                    "Stat": "SampleCount",
-                },
-                "ReturnData": True,
-            }
-        ],
+    # Not GetMetricData, which bills every metric requested; this call counts
+    # against CloudWatch's free API requests.
+    result = cloudwatch.get_metric_statistics(
+        Namespace=METRIC_NAMESPACE,
+        MetricName="SiteUp",
         StartTime=minute,
         EndTime=minute + datetime.timedelta(minutes=1),
-    )["MetricDataResults"][0]
-    missing = not result["Values"]
+        Period=60,
+        Statistics=["SampleCount"],
+    )
+    missing = not result["Datapoints"]
     if missing:
         cloudwatch.put_metric_data(
             Namespace=METRIC_NAMESPACE,

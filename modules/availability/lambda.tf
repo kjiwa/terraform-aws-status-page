@@ -224,13 +224,14 @@ data "aws_iam_policy_document" "availability" {
     }
   }
 
-  # GetMetricData supports neither resource-level scoping nor the namespace
-  # condition key, so it is a separate "*" statement. Reads SiteUp back at alarm
-  # time to recover the true outage edges.
+  # Neither read supports resource-level scoping or the namespace condition key,
+  # so they are a separate "*" statement. GetMetricStatistics is the per-minute
+  # heartbeat backfill; GetMetricData recovers the true outage edges at alarm
+  # time.
   statement {
     sid       = "ReadMetrics"
     effect    = "Allow"
-    actions   = ["cloudwatch:GetMetricData"]
+    actions   = ["cloudwatch:GetMetricData", "cloudwatch:GetMetricStatistics"]
     resources = ["*"]
   }
 
