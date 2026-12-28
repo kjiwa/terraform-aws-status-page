@@ -1408,6 +1408,30 @@
         }
       }
     },
+    "FactsRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "label",
+        "value"
+      ],
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "value": {
+          "type": [
+            "string",
+            "number",
+            "null"
+          ]
+        },
+        "caption": {
+          "type": "string",
+          "description": "What the value measures and its exact scope."
+        }
+      }
+    },
     "Facts": {
       "description": "Generic panel for app-supplied sections: a title and label/value rows.",
       "type": "object",
@@ -1423,26 +1447,28 @@
         "rows": {
           "type": "array",
           "items": {
+            "$ref": "#/$defs/FactsRow"
+          }
+        },
+        "groups": {
+          "type": "array",
+          "description": "Further rows, each group collapsed under its title after the card's rows.",
+          "items": {
             "type": "object",
             "additionalProperties": false,
             "required": [
-              "label",
-              "value"
+              "title",
+              "rows"
             ],
             "properties": {
-              "label": {
+              "title": {
                 "type": "string"
               },
-              "value": {
-                "type": [
-                  "string",
-                  "number",
-                  "null"
-                ]
-              },
-              "caption": {
-                "type": "string",
-                "description": "What the value measures and its exact scope."
+              "rows": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/FactsRow"
+                }
               }
             }
           }
