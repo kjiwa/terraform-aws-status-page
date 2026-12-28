@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.19.0
+
+### Added
+
+- `modules/status`: a plugin section may return `groups`, a list of `{title, rows}`. Each renders after the card's rows, closed, under its title.
+
+### Fixed
+
+- `modules/status`: two rows with one label in a key-value list no longer share a render key.
+
+### Upgrade
+
+- Apply. No input changes.
+
 ## v0.18.2
 
 ### Changed
