@@ -67,6 +67,31 @@ def test_app_section_rejects_unknown_shape():
         validate_payload(payload)
 
 
+def _payload_with_group():
+    payload = _load(FIXTURES / "status-data-full.json")
+    payload["app"]["release"]["groups"] = [
+        {"title": "Idle", "rows": [{"label": "Client", "value": 1, "caption": "c"}]}
+    ]
+    return payload
+
+
+def test_app_section_may_carry_row_groups():
+    validate_payload(_payload_with_group())
+
+
+@pytest.mark.parametrize(
+    "target",
+    [lambda group: group, lambda group: group["rows"][0]],
+    ids=["group", "row"],
+)
+def test_app_section_group_rejects_unknown_key(target):
+    payload = _payload_with_group()
+    validate_payload(payload)
+    target(payload["app"]["release"]["groups"][0])["open"] = True
+    with pytest.raises(ValidationError):
+        validate_payload(payload)
+
+
 def test_app_is_required():
     payload = _load(FIXTURES / "status-data-full.json")
     del payload["app"]

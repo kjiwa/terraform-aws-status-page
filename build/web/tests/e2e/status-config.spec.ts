@@ -2,7 +2,7 @@
  * The runtime-config surface: config.js validation, disabledPanels, app
  * Facts sections, the signed-out public view, and the token refresh retry.
  */
-import { appSectionsPayload } from '../support/payload.ts';
+import { APP_GROUP_TITLE, appSectionsPayload } from '../support/payload.ts';
 import { expectedCards, expectedSections } from '../support/expected.ts';
 import { ALL_TOGGLES_ON, AUTH_HEADER, THEME_KEY } from '../support/shell.ts';
 import { expect, test } from './fixtures.ts';
@@ -205,7 +205,61 @@ test.describe('facts panel', () => {
     await page.goto(`${baseURL}/status`);
     const broken = page.locator('.card', { hasText: 'Broken' });
     await expect(broken.locator('.err')).toHaveText('plugin section timed out');
-    await expect(page.locator('.card', { hasText: 'Limits' }).locator('dl.kv')).toHaveCount(1);
+    await expect(page.locator('.card', { hasText: 'Limits' }).locator('dl.kv')).toHaveCount(2);
+  });
+
+  test('a row group starts closed after the card rows and opens to its rows', async ({
+    page,
+    startStatus,
+  }) => {
+    const baseURL = await startStatus({
+      server: {
+        toggles: ALL_TOGGLES_ON,
+        dataOverride: { status: 200, body: appSectionsPayload() },
+      },
+      tokens: SIGNED_IN,
+    });
+    await page.goto(`${baseURL}/status`);
+    const limits = page.locator('.card', { hasText: 'Limits' });
+    const group = limits.locator('dl.kv + details');
+    await expect(group.locator('summary')).toHaveText(APP_GROUP_TITLE);
+    await expect(group).not.toHaveAttribute('open');
+    await expect(group.locator('dl.kv')).toBeHidden();
+
+    await group.locator('summary').click();
+    await expect(group.locator('dt')).toHaveText([
+      'A client name long enough to need wrapping on a narrow screen',
+      'Shared name',
+      'Shared name',
+    ]);
+    await expect(group.locator('dd').nth(1)).toHaveText('reader');
+    await expect(group.locator('dl.kv')).toBeVisible();
+  });
+
+  test('the empty note shows only when a card has neither rows nor groups', async ({
+    page,
+    startStatus,
+  }) => {
+    const body = appSectionsPayload();
+    body.app = {
+      grouped: {
+        title: 'Grouped',
+        rows: [],
+        groups: [{ title: APP_GROUP_TITLE, rows: [{ label: 'Client', value: 'reader' }] }],
+      },
+      empty: { title: 'Empty', rows: [], groups: [] },
+    };
+    const baseURL = await startStatus({
+      server: { toggles: ALL_TOGGLES_ON, dataOverride: { status: 200, body } },
+      tokens: SIGNED_IN,
+    });
+    await page.goto(`${baseURL}/status`);
+    const grouped = page.locator('.card', { hasText: 'Grouped' });
+    await expect(grouped.locator('summary')).toHaveText(APP_GROUP_TITLE);
+    await expect(grouped.locator('.note')).toHaveCount(0);
+    await expect(page.locator('.card', { hasText: 'Empty' }).locator('.note')).toHaveText(
+      'Nothing to show.',
+    );
   });
 
   test('no app sections: no Application heading', async ({ page, startStatus }) => {

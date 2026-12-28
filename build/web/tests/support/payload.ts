@@ -194,10 +194,13 @@ export function fleetPayload(): GETStatusDataResponse {
   return data;
 }
 
+export const APP_GROUP_TITLE = 'Idle clients (3)';
+
 /**
  * The full payload with three app sections: the fixture's own Release, a
  * Limits section that stresses formatting and wrapping (a large number, a
- * null value, a long unbroken value, a long label), and a PanelError.
+ * null value, a long unbroken value, a long label, and a row group whose
+ * rows do the same and share a label), and a PanelError.
  */
 export function appSectionsPayload(): GETStatusDataResponse {
   const data = structuredClone(fullFixture);
@@ -213,6 +216,16 @@ export function appSectionsPayload(): GETStatusDataResponse {
           value:
             'https://example.invalid/a/very/long/unbroken/value/that/must/wrap/within/its/field',
           caption: 'Wraps inside the field instead of widening the page.',
+        },
+      ],
+      groups: [
+        {
+          title: APP_GROUP_TITLE,
+          rows: [
+            { label: 'A client name long enough to need wrapping on a narrow screen', value: 1 },
+            { label: 'Shared name', value: 'reader' },
+            { label: 'Shared name', value: 'unbrokenvalue'.repeat(8) },
+          ],
         },
       ],
     },
