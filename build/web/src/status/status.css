@@ -654,6 +654,7 @@ details > summary {
   align-items: center;
   min-height: var(--sp-touch-min);
   padding-block: var(--sp-space-2);
+  overflow-wrap: anywhere;
   cursor: pointer;
   list-style: none;
 }

@@ -4,12 +4,12 @@
 
 ### Added
 
-- `modules/status`: a plugin section may return `groups`, a list of `{title, rows}`. Each renders after the card's rows, closed, under its title.
+- `modules/status`: a plugin section may return `groups`, a list of `{title, rows}`. Each renders after the card's rows, closed, under its title; a group without rows is not shown.
 
 ### Fixed
 
 - `modules/status`: two rows with one label in a key-value list no longer share a render key.
-- `modules/status`: a disclosure title that wraps keeps its marker's width and gains space above and below.
+- `modules/status`: a disclosure title that wraps keeps its marker's width and gains space above and below, and an unbroken one breaks inside its card.
 
 ### Upgrade
 

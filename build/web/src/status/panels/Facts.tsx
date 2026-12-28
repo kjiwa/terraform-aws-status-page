@@ -38,7 +38,7 @@ export function Facts({ d, name }: { d: FactsData | PanelError; name: string }) 
       </Card>
     );
   }
-  const groups = d.groups ?? [];
+  const groups = (d.groups ?? []).filter((g) => g.rows.length > 0);
   return (
     <Card title={d.title}>
       {d.rows.length > 0 && <Kv pairs={rowPairs(d.rows)} />}

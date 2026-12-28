@@ -236,7 +236,7 @@ test.describe('facts panel', () => {
     await expect(group.locator('dl.kv')).toBeVisible();
   });
 
-  test('the empty note shows only when a card has neither rows nor groups', async ({
+  test('the empty note shows only when a card has neither rows nor a group with rows', async ({
     page,
     startStatus,
   }) => {
@@ -247,7 +247,7 @@ test.describe('facts panel', () => {
         rows: [],
         groups: [{ title: APP_GROUP_TITLE, rows: [{ label: 'Client', value: 'reader' }] }],
       },
-      empty: { title: 'Empty', rows: [], groups: [] },
+      empty: { title: 'Empty', rows: [], groups: [{ title: 'Hollow (0)', rows: [] }] },
     };
     const baseURL = await startStatus({
       server: { toggles: ALL_TOGGLES_ON, dataOverride: { status: 200, body } },
@@ -257,9 +257,9 @@ test.describe('facts panel', () => {
     const grouped = page.locator('.card', { hasText: 'Grouped' });
     await expect(grouped.locator('summary')).toHaveText(APP_GROUP_TITLE);
     await expect(grouped.locator('.note')).toHaveCount(0);
-    await expect(page.locator('.card', { hasText: 'Empty' }).locator('.note')).toHaveText(
-      'Nothing to show.',
-    );
+    const empty = page.locator('.card', { hasText: 'Empty' });
+    await expect(empty.locator('.note')).toHaveText('Nothing to show.');
+    await expect(empty.locator('details')).toHaveCount(0);
   });
 
   test('no app sections: no Application heading', async ({ page, startStatus }) => {

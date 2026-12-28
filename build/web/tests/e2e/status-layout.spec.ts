@@ -202,7 +202,10 @@ for (const spacing of ['normal', '3px']) {
   });
 }
 
-test('a summary that wraps keeps its marker width at 320px', async ({ page, startStatus }) => {
+test('a long summary wraps inside its card and keeps its marker width at 320px', async ({
+  page,
+  startStatus,
+}) => {
   await page.setViewportSize(VIEWPORTS[0]);
   const body = appSectionsPayload();
   body.app = {
@@ -211,7 +214,7 @@ test('a summary that wraps keeps its marker width at 320px', async ({ page, star
       rows: [],
       groups: [
         {
-          title: 'A group title long enough to wrap onto a second line on a narrow screen (1)',
+          title: `A group title long enough to wrap, then ${'unbrokentitle'.repeat(5)} (1)`,
           rows: [{ label: 'Client', value: 'reader' }],
         },
       ],
@@ -224,6 +227,12 @@ test('a summary that wraps keeps its marker width at 320px', async ({ page, star
   await page.goto(`${baseURL}/status`);
   const summary = page.locator('.card', { hasText: 'Grouped' }).locator('summary');
   await expect(summary).toBeVisible();
+
+  const overflow = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }));
+  expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
 
   const { marker, em } = await summary.evaluate((el) => ({
     marker: parseFloat(getComputedStyle(el, '::before').width),
