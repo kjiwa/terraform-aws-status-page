@@ -201,3 +201,33 @@ for (const spacing of ['normal', '3px']) {
     expect(wide).toEqual([]);
   });
 }
+
+test('a summary that wraps keeps its marker width at 320px', async ({ page, startStatus }) => {
+  await page.setViewportSize(VIEWPORTS[0]);
+  const body = appSectionsPayload();
+  body.app = {
+    grouped: {
+      title: 'Grouped',
+      rows: [],
+      groups: [
+        {
+          title: 'A group title long enough to wrap onto a second line on a narrow screen (1)',
+          rows: [{ label: 'Client', value: 'reader' }],
+        },
+      ],
+    },
+  };
+  const baseURL = await startStatus({
+    server: { toggles: ALL_TOGGLES_ON, dataOverride: { status: 200, body } },
+    tokens: { access: 'e2e-access-token' },
+  });
+  await page.goto(`${baseURL}/status`);
+  const summary = page.locator('.card', { hasText: 'Grouped' }).locator('summary');
+  await expect(summary).toBeVisible();
+
+  const { marker, em } = await summary.evaluate((el) => ({
+    marker: parseFloat(getComputedStyle(el, '::before').width),
+    em: parseFloat(getComputedStyle(el).fontSize),
+  }));
+  expect(marker).toBeGreaterThanOrEqual(em);
+});

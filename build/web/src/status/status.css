@@ -653,6 +653,7 @@ details > summary {
   display: flex;
   align-items: center;
   min-height: var(--sp-touch-min);
+  padding-block: var(--sp-space-2);
   cursor: pointer;
   list-style: none;
 }
@@ -663,6 +664,7 @@ details > summary::before {
   content: '▸';
   display: inline-block;
   width: 1em;
+  flex: none;
   transition: transform 0.15s;
 }
 details[open] > summary::before {

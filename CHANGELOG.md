@@ -9,6 +9,7 @@
 ### Fixed
 
 - `modules/status`: two rows with one label in a key-value list no longer share a render key.
+- `modules/status`: a disclosure title that wraps keeps its marker's width and gains space above and below.
 
 ### Upgrade
 
