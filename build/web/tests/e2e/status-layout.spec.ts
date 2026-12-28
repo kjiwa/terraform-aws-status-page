@@ -6,7 +6,12 @@
  */
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { appSectionsPayload, overflowPayload, payloadFor } from '../support/payload.ts';
+import {
+  APP_GROUP_TITLE,
+  appSectionsPayload,
+  overflowPayload,
+  payloadFor,
+} from '../support/payload.ts';
 import { ALL_TOGGLES_ON, THEME_KEY, type Toggles } from '../support/shell.ts';
 import type { Page } from '@playwright/test';
 import { expect, test, type StartStatus } from './fixtures.ts';
@@ -83,6 +88,11 @@ for (const variant of VARIANTS) {
         await page.goto(`${baseURL}/status`);
         await expect(page.locator('#panels .card > h3').first()).toBeVisible();
         await expect(page.locator('html')).toHaveAttribute('data-theme', scheme);
+        if (variant.apps) {
+          const group = page.locator('summary', { hasText: APP_GROUP_TITLE });
+          await expect(group).toBeVisible();
+          await group.click();
+        }
 
         const overflow = await page.evaluate(() => ({
           scrollWidth: document.documentElement.scrollWidth,
@@ -191,3 +201,42 @@ for (const spacing of ['normal', '3px']) {
     expect(wide).toEqual([]);
   });
 }
+
+test('a long summary wraps inside its card and keeps its marker width at 320px', async ({
+  page,
+  startStatus,
+}) => {
+  await page.setViewportSize(VIEWPORTS[0]);
+  const body = appSectionsPayload();
+  body.app = {
+    grouped: {
+      title: 'Grouped',
+      rows: [],
+      groups: [
+        {
+          title: `A group title long enough to wrap, then ${'unbrokentitle'.repeat(5)} (1)`,
+          rows: [{ label: 'Client', value: 'reader' }],
+        },
+      ],
+    },
+  };
+  const baseURL = await startStatus({
+    server: { toggles: ALL_TOGGLES_ON, dataOverride: { status: 200, body } },
+    tokens: { access: 'e2e-access-token' },
+  });
+  await page.goto(`${baseURL}/status`);
+  const summary = page.locator('.card', { hasText: 'Grouped' }).locator('summary');
+  await expect(summary).toBeVisible();
+
+  const overflow = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }));
+  expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
+
+  const { marker, em } = await summary.evaluate((el) => ({
+    marker: parseFloat(getComputedStyle(el, '::before').width),
+    em: parseFloat(getComputedStyle(el).fontSize),
+  }));
+  expect(marker).toBeGreaterThanOrEqual(em);
+});

@@ -13,11 +13,13 @@ Lambda zip. It provides:
         logged, never sent. Any other exception propagates.
     sections() -> dict[str, callable]
         Section name -> zero-argument collector returning a Facts dict
-        ({"title", "rows": [{"label", "value", "caption"?}]}). Each collector
-        runs in collect_status()'s thread fan-out under safe_section and lands
-        in payload["app"][name]; a failing or timed-out collector becomes
-        {"error": ...} without affecting the others. app is {} when sections()
-        is empty.
+        ({"title", "rows": [{"label", "value", "caption"?}],
+        "groups"?: [{"title", "rows"}]}). A group's rows have the same shape
+        and render collapsed under its title, after the card's rows; a group
+        without rows is not shown. Each collector runs in collect_status()'s
+        thread fan-out under safe_section and lands in payload["app"][name]; a
+        failing or timed-out collector becomes {"error": ...} without
+        affecting the others. app is {} when sections() is empty.
 
 1. Auth (every gated route below): delegated entirely to plugin.authenticate().
    The page therefore works only while whatever the plugin consults is up --

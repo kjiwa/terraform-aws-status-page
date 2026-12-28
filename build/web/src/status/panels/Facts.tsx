@@ -2,6 +2,7 @@ import type { Facts as FactsData, PanelError } from '../../generated/status-payl
 import { numOrDash } from '../../shared/format';
 import { Card, ErrNote } from '../ui/Card';
 import { Kv, type KvValue } from '../ui/Kv';
+import { KvDetails } from '../ui/KvDetails';
 
 type Row = FactsData['rows'][number];
 
@@ -23,7 +24,12 @@ function valueCell(row: Row): KvValue {
   );
 }
 
-/** One app-supplied section: a title and label/value rows with an optional caption under each value. */
+function rowPairs(rows: Row[]): [string, KvValue][] {
+  return rows.map((r) => [r.label, valueCell(r)]);
+}
+
+/** One app-supplied section: a title, label/value rows with an optional caption under each value,
+ * and collapsed groups of further rows. */
 export function Facts({ d, name }: { d: FactsData | PanelError; name: string }) {
   if ('error' in d) {
     return (
@@ -32,13 +38,14 @@ export function Facts({ d, name }: { d: FactsData | PanelError; name: string }) 
       </Card>
     );
   }
+  const groups = (d.groups ?? []).filter((g) => g.rows.length > 0);
   return (
     <Card title={d.title}>
-      {d.rows.length === 0 ? (
-        <p class="note">Nothing to show.</p>
-      ) : (
-        <Kv pairs={d.rows.map((r) => [r.label, valueCell(r)])} />
-      )}
+      {d.rows.length > 0 && <Kv pairs={rowPairs(d.rows)} />}
+      {d.rows.length === 0 && groups.length === 0 && <p class="note">Nothing to show.</p>}
+      {groups.map((g, i) => (
+        <KvDetails key={i} summary={g.title} pairs={rowPairs(g.rows)} />
+      ))}
     </Card>
   );
 }

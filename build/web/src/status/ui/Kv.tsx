@@ -9,10 +9,11 @@ export type KvValue = ComponentChildren | string | number | null | undefined;
 export function Kv({ pairs }: { pairs: [string, KvValue][] }) {
   return (
     <dl class="kv">
-      {pairs.map(([label, value]) => {
+      {pairs.map(([label, value], i) => {
         const empty = value === null || value === undefined || value === '';
         return (
-          <Fragment key={label}>
+          // Labels may repeat.
+          <Fragment key={i}>
             <dt>{label}</dt>
             <dd>{empty ? '—' : value}</dd>
           </Fragment>

@@ -4,6 +4,7 @@
  * skeleton's busy state.
  */
 import AxeBuilder from '@axe-core/playwright';
+import { APP_GROUP_TITLE, appSectionsPayload } from '../support/payload.ts';
 import { ALL_TOGGLES_ON, THEME_KEY } from '../support/shell.ts';
 import { expect, test } from './fixtures.ts';
 
@@ -25,6 +26,29 @@ for (const width of WIDTHS) {
       });
       await page.goto(`${baseURL}/status`);
       await expect(page.locator('#panels .card > h3').first()).toBeVisible();
+      const results = await new AxeBuilder({ page }).analyze();
+      expect(
+        results.violations.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target) })),
+      ).toEqual([]);
+    });
+
+    test(`axe finds no violations with a row group open at ${width}px, ${theme} theme`, async ({
+      page,
+      startStatus,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      const baseURL = await startStatus({
+        server: {
+          toggles: ALL_TOGGLES_ON,
+          dataOverride: { status: 200, body: appSectionsPayload() },
+        },
+        tokens: SIGNED_IN,
+        localStorage: { [THEME_KEY]: JSON.stringify({ scheme: theme }) },
+      });
+      await page.goto(`${baseURL}/status`);
+      const group = page.locator('summary', { hasText: APP_GROUP_TITLE });
+      await expect(group).toBeVisible();
+      await group.click();
       const results = await new AxeBuilder({ page }).analyze();
       expect(
         results.violations.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target) })),
