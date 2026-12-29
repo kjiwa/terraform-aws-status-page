@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.19.1
+
+### Fixed
+
+- `modules/status`: a key-value list's label column takes at most half its list above the phone breakpoint, and a longer label wraps. A long label an app section supplied, such as a name, took the whole list and left the values one character a line.
+
+### Upgrade
+
+- Apply. No input changes.
+
 ## v0.19.0
 
 ### Added

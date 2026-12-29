@@ -63,6 +63,10 @@
      wraps rather than breaking anything. Desktop (above the breakpoint)
      reverts to per-instance max-content -- see that media query for why. */
   --sp-kv-label-w: 8rem;
+  /* Above the breakpoint, the most of its list a label column may take: a
+     label an app supplies (a name, an address) has no bound of its own, and
+     an unbounded column leaves the values none. */
+  --sp-kv-label-max: 50%;
   --sp-radius-1: 0.3rem;
   --sp-radius-2: 0.4rem;
   --sp-radius-3: 0.6rem;
@@ -466,13 +470,12 @@ a:focus-visible,
 }
 dl.kv {
   display: grid;
-  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  grid-template-columns: fit-content(var(--sp-kv-label-max)) minmax(0, 1fr);
   gap: var(--sp-space-1) var(--sp-space-3);
   font-size: var(--sp-text-md);
 }
-/* overflow-wrap: anywhere on dt is a structural guard, not a fix for a
-   known-long label -- every label today is a short hardcoded literal, but
-   max-content (unlike the old fixed 9rem) has no upper clamp of its own. */
+/* overflow-wrap: anywhere lets a label longer than its column's cap wrap
+   inside it, and keeps the column's minimum below the cap. */
 dl.kv dt {
   color: var(--sp-muted);
   overflow-wrap: anywhere;
@@ -724,8 +727,8 @@ details > .table-scroll {
    .subgrid (~15rem per column + gap) has collapsed to one, so every dl.kv
    on the page switches to the shared --sp-kv-label-w for cross-block
    mobile alignment; above it, each dl.kv reverts to max-content sized to
-   its own labels, so short labels (Deployment, Host, Storage) don't
-   reserve space for Backups' much longer ones.
+   its own labels (up to --sp-kv-label-max), so short labels (Deployment,
+   Host, Storage) don't reserve space for Backups' much longer ones.
    The strip readout also names the cell's incidents; two lines are
    reserved on a phone so hovering across cells never moves the card. */
 @media (max-width: 40rem) {

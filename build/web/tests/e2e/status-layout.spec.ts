@@ -240,3 +240,51 @@ test('a long summary wraps inside its card and keeps its marker width at 320px',
   }));
   expect(marker).toBeGreaterThanOrEqual(em);
 });
+
+// Above the phone breakpoint a list sizes its label column to its labels;
+// user-supplied ones (a name, an address) have no upper bound of their own.
+for (const viewport of VIEWPORTS.slice(2)) {
+  test(`a long label leaves the values half their list at ${viewport.width}px`, async ({
+    page,
+    startStatus,
+  }) => {
+    await page.setViewportSize(viewport);
+    const body = appSectionsPayload();
+    body.app = {
+      people: {
+        title: 'People',
+        rows: [
+          {
+            label: 'Sign-ins',
+            value: 1234567,
+            caption: 'A caption long enough to need more than a few characters on each line.',
+          },
+          {
+            label: `${'A given name and a family name, '.repeat(3)}(${'unbroken.address.'.repeat(4)}@example.invalid)`,
+            value: '2026-06-14 UTC',
+            caption: 'owner',
+          },
+        ],
+      },
+    };
+    const baseURL = await startStatus({
+      server: { toggles: ALL_TOGGLES_ON, dataOverride: { status: 200, body } },
+      tokens: { access: 'e2e-access-token' },
+    });
+    await page.goto(`${baseURL}/status`);
+    const list = page.locator('.card', { hasText: 'People' }).locator('dl.kv').first();
+    await expect(list).toBeVisible();
+
+    const { width, label, wide } = await list.evaluate((dl) => ({
+      width: dl.clientWidth,
+      label: Math.max(
+        ...[...dl.querySelectorAll('dt')].map((dt) => dt.getBoundingClientRect().width),
+      ),
+      wide: [...dl.querySelectorAll<HTMLElement>('*')]
+        .filter((el) => el.clientWidth && el.scrollWidth - el.clientWidth > 1)
+        .map((el) => `${el.tagName.toLowerCase()}.${el.className}`),
+    }));
+    expect(label).toBeLessThanOrEqual(width / 2);
+    expect(wide).toEqual([]);
+  });
+}
